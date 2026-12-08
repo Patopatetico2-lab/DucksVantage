@@ -3,6 +3,9 @@ name: Deploy DucksVantage Site to GitHub Pages
 on:
   push:
     branches: ["main", "master"]
+    paths:
+      - "docs/**"
+      - ".github/workflows/deploy-pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -31,6 +34,9 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: './docs'
+
+      - name: Wait for artifact propagation
+        run: sleep 5
 
       - name: Deploy to GitHub Pages
         id: deployment
