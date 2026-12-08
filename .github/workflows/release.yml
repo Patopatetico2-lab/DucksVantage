@@ -213,7 +213,7 @@ jobs:
           {
             echo "## DucksVantage v${VER}"
             echo ""
-            echo "Instaladores nativos prontos para Linux (**Lenovo Legion, LOQ, IdeaPad Gaming, IdeaPad e Yoga**)."
+            echo "Instaladores nativos prontos para Linux (**Lenovo Legion, LOQ, IdeaPad Gaming, IdeaPad, Yoga e ThinkPad**)."
             echo ""
             echo "### Como instalar em 1 comando"
             echo ""
@@ -237,10 +237,11 @@ jobs:
             echo "  *(No primeiro uso via AppImage, clique em **\"Configurar Acesso Sem Senha\"** na aba Sobre para instalar as regras UDEV no sistema.)*"
             echo ""
             echo "### Principais novidades da v${VER}"
-            echo "* **Interface Estilo 3** com separação limpa entre **Modo Básico** e **Modo Avançado** + \`BasicModeHintBar\`."
-            echo "* **Modo Viagem (Economia) aprimorado:** correção da restauração de brilho no KDE Plasma 6 (\`org.kde.ScreenBrightness\`) e painel de personalização do que o modo pode alterar."
-            echo "* **8 módulos corrigidos com comportamento real:** GPU MUX sem fallback falso \`pcie-runtime\`, termistor real + alertas de bateria independentes, histórico real de bateria, Undervolt seguro (\`modprobe msr\` / Polkit), Plasmoid KDE Plasma 6 via D-Bus, Wi-Fi Baixa Latência (\`nmcli\`), Update Checker via Releases/Tags e deduplicação expandida da BIOS WMI."
-            echo "* **Empacotamento oficial automatizado** (\`.deb\`, \`.rpm\`, \`.pkg.tar.zst\` e \`.AppImage\`)."
+            echo "* **Aba Diagnóstico & Reparo (\`--diagnostic\`):** detecção automática de trava de 20W na GPU NVIDIA, limites RAPL-MMIO, Turbo desligado, dessincronia com GNOME/KDE, jogos rodando na iGPU e análise de logs."
+            echo "* **Alcance de Hardware Ampliado:** limiares de carga **ThinkPad** (\`thinkpad_acpi\` + agregação dual-bateria \`BAT0\`+\`BAT1\`), controle de **TDP AMD Ryzen** (Lenovo WMI PPT / \`ryzenadj\`), limites de **potência e clock NVIDIA** no Modo Avançado e **RGB reativo** sincronizado com perfil térmico / bateria."
+            echo "* **Automação Mais Inteligente:** reaplicação automática de estado após suspensão (\`PrepareForSleep\`), **Eco-Mode por bateria baixa**, **horário silencioso noturno** e regras avançadas por aplicativo (\`Hz\`, touchpad, Wi-Fi e hooks pré/pós-execução)."
+            echo "* **Interface, UX & Ecossistema Desktop:** novos temas (**Obsidiana**, **Legion Red**, **Esmeralda**), idioma **PT-BR / Inglês**, paleta rápida **\`Ctrl + K\`**, gráfico multi-métrica (CPU, GPU e RAM) com exportação CSV, módulo **\`--waybar\`** e **\`--status --json\`**."
+            echo "* **Segurança, Estabilidade & Empacotamento:** endurecimento do \`pkexec\` com \`shlex.quote\` e validação estrita de \`/sys/\` e \`/dev/\`, regra \`uaccess\` em \`hidraw\` RGB, workers \`QThread\` assíncronos e pacotes nativos \`.deb\`, \`.rpm\`, \`.pkg.tar.zst\` e \`.AppImage\`."
           } > release-notes.md
 
       - name: Publicar Release no GitHub

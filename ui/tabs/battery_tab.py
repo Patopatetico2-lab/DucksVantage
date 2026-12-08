@@ -252,16 +252,17 @@ class BatteryTab(QWidget):
 
         title_layout = QVBoxLayout()
         cons_title = QLabel("Modo de Conservação (Limite de 80%)")
+        cons_title.setWordWrap(True)
         cons_title.setFont(QFont(ThemeTokens.FONT_NAME, 12, QFont.Weight.Bold))
         cons_title.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100};")
         title_layout.addWidget(cons_title)
 
         self.cons_status_lbl = QLabel("Suspende o carregamento entre 75% e 80% para preservar a vida útil das células.")
+        self.cons_status_lbl.setWordWrap(True)
         self.cons_status_lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 11px;")
         title_layout.addWidget(self.cons_status_lbl)
 
-        top_row.addLayout(title_layout)
-        top_row.addStretch()
+        top_row.addLayout(title_layout, stretch=1)
 
         self.toggle_switch = ToggleSwitch()
         self.toggle_switch.setEnabled(feat.conservation_mode)
@@ -577,6 +578,7 @@ class BatteryTab(QWidget):
         usb_titles = QVBoxLayout()
         usb_titles.setSpacing(3)
         uwt_lbl = QLabel("Bloqueio de Wake-on-USB na Suspensão (Modo Mochila)")
+        uwt_lbl.setWordWrap(True)
         uwt_lbl.setFont(QFont(ThemeTokens.FONT_NAME, 12, QFont.Weight.DemiBold))
         uwt_lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100};")
         usb_titles.addWidget(uwt_lbl)
@@ -700,9 +702,10 @@ class BatteryTab(QWidget):
         self.lbl_bat_temp_thr = QLabel(
             f"Alerta Térmico da Bateria em Jogos: {init_temp_thr}°C (Atual: {life_status['temperature_c']:.1f}°C)"
         )
+        self.lbl_bat_temp_thr.setWordWrap(True)
         self.lbl_bat_temp_thr.setFont(QFont(ThemeTokens.FONT_NAME, 10, QFont.Weight.Bold))
-        self.lbl_bat_temp_thr.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100}; min-width: 280px;")
-        al_row2.addWidget(self.lbl_bat_temp_thr)
+        self.lbl_bat_temp_thr.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100}; min-width: 190px;")
+        al_row2.addWidget(self.lbl_bat_temp_thr, stretch=1)
 
         self.slider_bat_temp_thr = QSlider(Qt.Orientation.Horizontal)
         self.slider_bat_temp_thr.setRange(36, 50)

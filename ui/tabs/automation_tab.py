@@ -187,6 +187,7 @@ class AutomationTab(QWidget):
         rules_titles = QVBoxLayout()
         rules_titles.setSpacing(2)
         self.rules_title_lbl = QLabel("Auto-Switch em Jogos & Regras por Aplicativo")
+        self.rules_title_lbl.setWordWrap(True)
         self.rules_title_lbl.setFont(QFont(ThemeTokens.FONT_NAME, 12, QFont.Weight.DemiBold))
         self.rules_title_lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100};")
         rules_titles.addWidget(self.rules_title_lbl)
@@ -374,6 +375,8 @@ class AutomationTab(QWidget):
         add_row1.setSpacing(8)
         self.combo_app_exec = QComboBox()
         self.combo_app_exec.setEditable(True)
+        self.combo_app_exec.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.combo_app_exec.setMinimumContentsLength(18)
         self.combo_app_exec.setMinimumWidth(150)
         self.combo_app_exec.setFixedHeight(30)
         self._populate_running_apps_combo()
@@ -481,6 +484,7 @@ class AutomationTab(QWidget):
         remap_titles = QVBoxLayout()
         remap_titles.setSpacing(2)
         rt_lbl = QLabel("Mapeador de Teclas & Atalhos Globais")
+        rt_lbl.setWordWrap(True)
         rt_lbl.setToolTip("Tecla Copilot (F8 / F23), teclas especiais (F24) e atalhos globais do sistema")
         rt_lbl.setFont(QFont(ThemeTokens.FONT_NAME, 12, QFont.Weight.DemiBold))
         rt_lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100};")
@@ -1085,6 +1089,7 @@ class AutomationTab(QWidget):
         self.presets_count_badge.setText(f"{cnt} {'PRESET' if cnt == 1 else 'PRESETS'}")
         if not presets:
             empty_lbl = QLabel("Nenhum preset salvo ainda. Ajuste os controles desejados e salve acima.")
+            empty_lbl.setWordWrap(True)
             empty_lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 11px; padding: 4px 2px;")
             self.presets_list_layout.addWidget(empty_lbl)
             return

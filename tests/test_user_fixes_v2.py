@@ -260,7 +260,15 @@ class TestUserFixesV2(unittest.TestCase):
         fake_cpu = CPUMetrics(temperature_c=70.0, frequency_mhz=3400.0, pl1_w=45, pl2_w=70, turbo_enabled=True)
         fake_fan = FanMetrics(available=True, rpm=3200, status_label="3200 RPM")
 
-        with patch.object(self.backend, "_get_ac_online", return_value=1), \
+        with patch.multiple(
+                 self.backend.features,
+                 custom_tdp=True,
+                 turbo_boost=True,
+                 platform_profile=True,
+                 fan_control=True,
+             ), \
+             patch.object(self.backend, "nvidia_available", True), \
+             patch.object(self.backend, "_get_ac_online", return_value=1), \
              patch.object(self.backend, "get_eco_travel_mode", return_value=False), \
              patch.object(self.backend, "_query_nvidia_power_diagnostics", return_value=fake_nv_20w), \
              patch.object(self.backend, "_read_rapl_mmio_limits", return_value=(25, 70)), \

@@ -1669,21 +1669,29 @@ class TestDucksVantageFixes(unittest.TestCase):
         self.assertIsNotNone(app)
 
         # 1. Tray actions não podem disparar TypeError ao chamar trigger() no PySide6
-        tray = SystemTrayManager(self.backend)
-        received = []
-        tray.game_auto_toggled.connect(lambda v: received.append(("game", v)))
-        tray.touchpad_toggled.connect(lambda v: received.append(("tp", v)))
-        tray.eco_travel_toggled.connect(lambda v: received.append(("eco", v)))
-        tray.one_time_full_charge_toggled.connect(lambda v: received.append(("ot", v)))
-        tray.autostart_toggled.connect(lambda v: received.append(("auto", v)))
-        for act in (
-            tray.action_game_auto,
-            tray.action_touchpad,
-            tray.action_eco_travel,
-            tray.action_one_time_full,
-            tray.action_autostart,
+        # Habilita features no mock para que a ação one_time_full não fique desativada em VMs de CI
+        with patch.multiple(
+            self.backend.features,
+            conservation_mode=True,
+            platform_profile=True,
+            touchpad_control=True,
+            eco_travel=True,
         ):
-            act.trigger()
+            tray = SystemTrayManager(self.backend)
+            received = []
+            tray.game_auto_toggled.connect(lambda v: received.append(("game", v)))
+            tray.touchpad_toggled.connect(lambda v: received.append(("tp", v)))
+            tray.eco_travel_toggled.connect(lambda v: received.append(("eco", v)))
+            tray.one_time_full_charge_toggled.connect(lambda v: received.append(("ot", v)))
+            tray.autostart_toggled.connect(lambda v: received.append(("auto", v)))
+            for act in (
+                tray.action_game_auto,
+                tray.action_touchpad,
+                tray.action_eco_travel,
+                tray.action_one_time_full,
+                tray.action_autostart,
+            ):
+                act.trigger()
         self.assertEqual(len(received), 5)
 
         # 2. BatteryTab.refresh_display preserva temp_threshold_c salvo (ex: 48°C em vez de resetar para 42°C)

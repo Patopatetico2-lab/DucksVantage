@@ -1,5 +1,5 @@
 Name:           ducksvantage
-Version:        %{?_app_version}%{!?_app_version:2.4.0}
+Version:        %{?_app_version}%{!?_app_version:2.5.0}
 Release:        1
 Summary:        Universal Lenovo Vantage replacement for Linux (Legion, LOQ, IdeaPad & Yoga)
 License:        MIT
@@ -57,6 +57,7 @@ chmod 0666 /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference 2>
 chmod 0666 /sys/class/powercap/intel-rapl*/constraint_*_power_limit_uw 2>/dev/null || :
 chmod 0666 /sys/bus/pci/devices/*/power/control 2>/dev/null || :
 chmod 0666 /sys/class/power_supply/BAT*/charge_types 2>/dev/null || :
+chmod 0666 /sys/class/power_supply/BAT*/charge_control_start_threshold /sys/class/power_supply/BAT*/charge_control_end_threshold 2>/dev/null || :
 chmod 0666 /sys/class/firmware-attributes/*/attributes/*/current_value 2>/dev/null || :
 chmod 0666 /sys/class/hwmon/hwmon*/pwm* /sys/class/hwmon/hwmon*/fan*_target 2>/dev/null || :
 chmod 0666 /sys/class/net/*/device/power/control 2>/dev/null || :

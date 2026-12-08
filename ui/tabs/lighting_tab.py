@@ -63,11 +63,13 @@ class LightingTab(QWidget):
 
         titles = QVBoxLayout()
         t_lbl = QLabel("Iluminação RGB do Teclado • 4 Zonas Lenovo")
+        t_lbl.setWordWrap(True)
         t_lbl.setFont(QFont(ThemeTokens.FONT_NAME, 13, QFont.Weight.Bold))
         t_lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100};")
         titles.addWidget(t_lbl)
 
         sub_lbl = QLabel("Ajuste efeitos, brilho, velocidade e cores independentes das 4 zonas físicas do teclado.")
+        sub_lbl.setWordWrap(True)
         sub_lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 11px;")
         titles.addWidget(sub_lbl)
         header.addLayout(titles, stretch=1)
@@ -95,7 +97,7 @@ class LightingTab(QWidget):
         eff_row.addStretch()
 
         self.combo_mode = QComboBox()
-        self.combo_mode.setMinimumWidth(240)
+        self.combo_mode.setMinimumWidth(200)
         self.combo_mode.setFixedHeight(30)
         for mid, mlabel in RGB_EFFECTS:
             self.combo_mode.addItem(mlabel, mid)
@@ -150,6 +152,7 @@ class LightingTab(QWidget):
         zc_v.setSpacing(10)
 
         z_top = QLabel("Cores das 4 Zonas Físicas do Teclado (Esquerda → NumPad)")
+        z_top.setWordWrap(True)
         z_top.setFont(QFont(ThemeTokens.FONT_NAME, 10, QFont.Weight.Bold))
         z_top.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100};")
         zc_v.addWidget(z_top)
@@ -222,6 +225,7 @@ class LightingTab(QWidget):
         rgb_auto_row.addWidget(self.sw_rgb_sync_profile)
 
         lbl_bat_off = QLabel("Apagar na bateria")
+        lbl_bat_off.setWordWrap(True)
         lbl_bat_off.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 11px;")
         rgb_auto_row.addWidget(lbl_bat_off)
         self.sw_rgb_off_battery = ToggleSwitch(checked=bool(state.get("off_on_battery", False)))

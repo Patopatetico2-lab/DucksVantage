@@ -1071,13 +1071,16 @@ class TestNewFeatures(unittest.TestCase):
             win.close()
 
     def test_zero_horizontal_overflow_all_tabs_960x640(self):
-        """Garante 0px de overflow horizontal em todas as 7 abas (Básico e Avançado) em 960x640."""
-        from core.qt_compat import QApplication, QScrollArea
+        """Garante 0px de overflow horizontal em todas as 7 abas (Básico e Avançado) em 960x640, incluindo fonte fallback DejaVu Sans."""
+        from core.qt_compat import QApplication, QScrollArea, QFont
         from ui_main import MainWindow
 
         app = QApplication.instance() or QApplication(["ducksvantage", "-platform", "offscreen"])
+        QFont.insertSubstitution("Inter", "DejaVu Sans")
+        QFont.insertSubstitution("Noto Sans", "DejaVu Sans")
         real_backend = HardwareBackend()
         win = MainWindow(real_backend)
+        win.setStyleSheet(win.styleSheet().replace('"Inter", "Noto Sans", "Segoe UI", "Roboto"', '"DejaVu Sans"'))
         win.resize(960, 640)
         win.show()
         try:
@@ -1102,6 +1105,8 @@ class TestNewFeatures(unittest.TestCase):
                             f"Overflow horizontal detectado em mode={mode} tab={tab.__class__.__name__} sub={sub_i}: hbar={hb.maximum()}",
                         )
         finally:
+            QFont.removeSubstitutions("Inter")
+            QFont.removeSubstitutions("Noto Sans")
             win._quit_app()
             win.close()
             real_backend.close()

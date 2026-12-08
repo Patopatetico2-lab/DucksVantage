@@ -13,7 +13,9 @@
   <a href="https://github.com/Patopatetico2-lab/DucksVantage/actions/workflows/ci.yml">
     <img src="https://github.com/Patopatetico2-lab/DucksVantage/actions/workflows/ci.yml/badge.svg" alt="CI Tests">
   </a>
-  <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License MIT">
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License MIT">
+  </a>
   <img src="https://img.shields.io/badge/Linux-Arch%20%7C%20Debian%20%7C%20Fedora-informational" alt="Linux">
   <br><br>
   <b>Português (BR)</b> • <a href="README.en.md">English Version</a> • <a href="https://patopatetico2-lab.github.io/DucksVantage/">Site Oficial</a>
@@ -54,23 +56,23 @@ Nos modelos mais novos a Lenovo trocou o `Ctrl` direito ou a tecla de menu por u
 **Modo Viagem (tudo no mínimo com 1 clique)**  
 Útil pra quando você está longe da tomada e precisa fazer a bateria render. Ele ativa a trava de 80%, joga a GPU NVIDIA pra `D3cold`, desliga o Turbo Boost da CPU, passa o perfil pra `low-power` / `powersave`, baixa o PL1/PL2 pra 15W/25W e apaga a luz do teclado de uma vez só.
 
-**Inicialização com o sistema (Autostart)**  
-Na aba *Sobre* (ou clicando com o botão direito no ícone da bandeja) tem a chave **"Iniciar com o sistema"**. Ela cria o atalho padrão XDG em `~/.config/autostart/ducksvantage.desktop` passando a flag `--minimized`, então o programa já sobe silencioso no tray quando você faz login no KDE, GNOME ou XFCE.
+**Inicialização com o sistema (Autostart), Diagnóstico & Integrações**  
+Na aba *Sobre* (ou pelo menu da bandeja) você ativa o autostart `--minimized`. A aba **Diagnóstico** (`--diagnostic`) verifica travas de 20W na GPU NVIDIA, limites RAPL-MMIO, jogos rodando na iGPU, sincronia com `power-profiles-daemon` e permissões UDEV com reparo em 1 clique. O app também traz saída JSON para barras (`--waybar`, `--status --json`), suporte a limiares **ThinkPad** + dual-bateria (`BAT0`+`BAT1`), **TDP AMD Ryzen** (WMI PPT / `ryzenadj`), limites **NVIDIA** no Modo Avançado, **RGB reativo**, reaplicação após suspensão (`PrepareForSleep`), gatilhos de **bateria baixa / horário silencioso**, temas (**Obsidiana**, **Legion Red**, **Esmeralda**), **PT-BR / EN** e paleta **`Ctrl + K`**.
 
 ---
 
 ## Como instalar
 
-### Baixar instaladores prontos (`v2.3.0`)
+### Baixar instaladores prontos (`v2.5.0`)
 
 Você pode baixar o pacote pronto para a sua distribuição diretamente na página de [**Releases do GitHub**](https://github.com/Patopatetico2-lab/DucksVantage/releases/latest):
 
 | Distribuição | Pacote | Comando de instalação |
 | :--- | :--- | :--- |
-| **Ubuntu / Debian / Pop!_OS / Mint** | `ducksvantage_2.3.0_all.deb` | `sudo apt install ./ducksvantage_2.3.0_all.deb` |
-| **Fedora / Nobara / openSUSE** | `ducksvantage-2.3.0-1.noarch.rpm` | `sudo dnf install ./ducksvantage-2.3.0-1.noarch.rpm` |
-| **Arch Linux / CachyOS / Manjaro** | `ducksvantage-2.3.0-1-any.pkg.tar.zst` | `sudo pacman -U ./ducksvantage-2.3.0-1-any.pkg.tar.zst` |
-| **Qualquer Linux (Portátil)** | `DucksVantage-2.3.0-x86_64.AppImage` | `chmod +x DucksVantage-2.3.0-x86_64.AppImage && ./DucksVantage-2.3.0-x86_64.AppImage` |
+| **Ubuntu / Debian / Pop!_OS / Mint** | `ducksvantage_2.5.0_all.deb` | `sudo apt install ./ducksvantage_2.5.0_all.deb` |
+| **Fedora / Nobara / openSUSE** | `ducksvantage-2.5.0-1.noarch.rpm` | `sudo dnf install ./ducksvantage-2.5.0-1.noarch.rpm` |
+| **Arch Linux / CachyOS / Manjaro** | `ducksvantage-2.5.0-1-any.pkg.tar.zst` | `sudo pacman -U ./ducksvantage-2.5.0-1-any.pkg.tar.zst` |
+| **Qualquer Linux (Portátil)** | `DucksVantage-2.5.0-x86_64.AppImage` | `chmod +x DucksVantage-2.5.0-x86_64.AppImage && ./DucksVantage-2.5.0-x86_64.AppImage` |
 
 > **Nota sobre o `.AppImage`:** os pacotes `.deb`, `.rpm` e `.pkg.tar.zst` já instalam automaticamente as regras UDEV em `/etc/udev/rules.d/`. Ao usar o `.AppImage`, clique em **"Configurar Acesso Sem Senha"** na aba *Sobre* na primeira abertura para gravar as permissões no sistema.
 
@@ -118,8 +120,11 @@ python3 main.py --minimized
 Se você usa tiling window manager (Hyprland, Sway, i3) ou quer amarrar comandos em atalhos do sistema sem abrir a interface gráfica:
 
 ```bash
-# Mostra o resumo completo do hardware e sensores detectados
+# Mostra o resumo completo do hardware e sensores detectados (ou JSON/Waybar/Diagnóstico)
 python3 main.py --status
+python3 main.py --status --json
+python3 main.py --waybar
+python3 main.py --diagnostic
 
 # Troca o perfil térmico na hora
 python3 main.py --profile quiet
