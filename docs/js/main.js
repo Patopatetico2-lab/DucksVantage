@@ -181,7 +181,6 @@ function initSimulator() {
   // Switches Edge com Regras de Negócio Reais
   const conservationToggle = document.getElementById("toggle-conservation");
   const rapidToggle = document.getElementById("toggle-rapid");
-  const cameraToggle = document.getElementById("toggle-camera");
   const touchpadToggle = document.getElementById("toggle-touchpad");
   const copilotToggle = document.getElementById("toggle-copilot");
   const ecoToggle = document.getElementById("toggle-eco");
@@ -202,12 +201,6 @@ function initSimulator() {
         conservationToggle.checked = false;
         showToast("⚡ Carga Rápida (Rapid Charge) ativada via ACPI");
       }
-    });
-  }
-
-  if (cameraToggle) {
-    cameraToggle.addEventListener("change", (e) => {
-      showToast(e.target.checked ? "📷 Obturador da Câmera: Aberto" : "🔒 E-Shutter: Alimentação física cortada via ACPI");
     });
   }
 

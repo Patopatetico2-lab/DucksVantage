@@ -21,7 +21,7 @@
 
 ---
 
-Se você tem um Lenovo Legion, LOQ ou IdeaPad rodando Linux, provavelmente já passou pela mesma situação: no Windows o Lenovo Vantage é pesado pra caramba e cheio de propaganda, mas quando você formata pro Linux acaba sentindo falta de travar a bateria em 80%, ver qual modo térmico entrou quando aperta `Fn + Q` ou desligar a webcam pelo corte físico da placa.
+Se você tem um Lenovo Legion, LOQ ou IdeaPad rodando Linux, provavelmente já passou pela mesma situação: no Windows o Lenovo Vantage é pesado pra caramba e cheio de propaganda, mas quando você formata pro Linux acaba sentindo falta de travar a bateria em 80% ou ver qual modo térmico entrou quando aperta `Fn + Q`.
 
 Eu criei o **Ducksvantage** justamente pra não depender de scripts soltos ou ficar dando `echo 1 | sudo tee ...` no terminal toda vez que tiro o notebook da tomada. O programa lê direto o que o kernel expõe na sua máquina (`ideapad_acpi`, `lenovo-wmi-gamezone`, RAPL, `hwmon` e NVML), monta a interface só com o que o seu modelo realmente tem suporte e fica quieto na bandeja do sistema gastando cerca de 30~35 MB de RAM.
 
@@ -36,7 +36,7 @@ Em vez de chutar perfis fixos, o app lê `/sys/firmware/acpi/platform_profile_ch
 **Controles rápidos de chassi (Painel Edge)**  
 Fica na lateral direita do dashboard, parecido com o layout antigo da Lenovo:
 - Trava de bateria em ~80% (*Modo de Conservação*) e *Rapid Charge* (se você ligar um, ele já desliga o outro pra não dar conflito no EC).
-- Corte de energia da webcam (E-Shutter), trava do touchpad, Fn-Lock e portas USB energizadas com o notebook fechado (*Always-On USB*).
+- Trava do touchpad, Fn-Lock e portas USB energizadas com o notebook fechado (*Always-On USB*).
 - Troca automática de perfil térmico quando você pluga ou tira o carregador, além do controle de brilho do teclado.
 
 **Aviso na tela (OSD) pro `Fn + Q` que não minimiza o jogo**  

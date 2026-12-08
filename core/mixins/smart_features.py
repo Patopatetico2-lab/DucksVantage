@@ -85,10 +85,11 @@ class SmartFeaturesMixin:
                 return True, f"Wake-on-USB já estava bloqueado em {len(devs)} dispositivo(s)."
             ok, msg = PermissionsManager.write_multiple_sysfs_values(pairs, allow_elevation=allow_elevation)
             if ok:
-                saved_ids = [d["bus_id"] for d in changed_devs]
+                prev_ids = list(self.settings.get("usb_wakeup_disabled_ids", []) or [])
+                merged_ids = list(dict.fromkeys(prev_ids + [d["bus_id"] for d in changed_devs]))
                 self.settings.update_many({
                     "usb_wakeup_blocked": True,
-                    "usb_wakeup_disabled_ids": saved_ids,
+                    "usb_wakeup_disabled_ids": merged_ids,
                 })
                 return True, f"Wake-on-USB bloqueado (seguro na mochila) em {len(pairs)} dispositivo(s)."
             return False, msg
@@ -315,6 +316,45 @@ class SmartFeaturesMixin:
         except Exception as e:
             return False, f"Falha ao registrar plugin KRunner: {e}"
 
+    @staticmethod
+    def _resolve_cli_command() -> str:
+        """Retorna o comando executável atual do Ducksvantage para barras/atalhos do sistema."""
+        appimage = os.environ.get("APPIMAGE", "").strip()
+        if appimage and os.path.isfile(appimage):
+            return f'"{appimage}"'
+        if getattr(sys, "frozen", False):
+            return f'"{sys.executable}"'
+        if os.path.exists("/usr/bin/ducksvantage"):
+            return "/usr/bin/ducksvantage"
+        repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        py_bin = sys.executable or shutil.which("python3") or "/usr/bin/python3"
+        return f"{py_bin} {os.path.join(repo_root, 'main.py')}"
+
+    def get_waybar_config_snippet(self) -> str:
+        """Gera configuração pronta para Waybar (~/.config/waybar/config.jsonc) e atalhos Hyprland/Sway."""
+        cmd = self._resolve_cli_command()
+        waybar_block = json.dumps({
+            "custom/ducksvantage": {
+                "exec": f"{cmd} --waybar",
+                "return-type": "json",
+                "interval": 3,
+                "on-click": f"{cmd} --cycle-profile",
+                "on-click-middle": f"{cmd} --cycle-hz",
+                "on-click-right": f"{cmd} --eco toggle",
+                "tooltip": True,
+            }
+        }, indent=2, ensure_ascii=False)
+        return (
+            "// 1. Adicione ao ~/.config/waybar/config.jsonc (e inclua \"custom/ducksvantage\" em modules-right):\n"
+            f"{waybar_block}\n\n"
+            "// 2. Atalhos opcionais para Hyprland (~/.config/hypr/hyprland.conf):\n"
+            f"// bind = SUPER SHIFT, Q, exec, {cmd} --cycle-profile\n"
+            f"// bind = SUPER SHIFT, E, exec, {cmd} --eco toggle\n\n"
+            "// 3. Atalhos opcionais para Sway / i3 (~/.config/sway/config):\n"
+            f"// bindsym $mod+Shift+q exec {cmd} --cycle-profile\n"
+            f"// bindsym $mod+Shift+e exec {cmd} --eco toggle\n"
+        )
+
     # =========================================================================
     # 15. Carga 100% Única ("Carregar até 100% Só Hoje")
     # =========================================================================
@@ -381,15 +421,19 @@ class SmartFeaturesMixin:
             return True, "Carga até 100% liberada hoje! A Conservação 80% voltará automaticamente ao completar."
         return True, f"Carga até 100% liberada por {m}! Conservação 80% será reativada automaticamente."
 
-    def cancel_one_time_full_charge(self, restore_conservation: bool = True) -> Tuple[bool, str]:
+    def cancel_one_time_full_charge(
+        self, restore_conservation: bool = True, allow_elevation: bool = True
+    ) -> Tuple[bool, str]:
         """Encerra a carga 100% única e restaura a Conservação 80% se solicitado."""
-        self.settings.set("one_time_full_charge_active", False)
-        self.settings.set("one_time_full_charge_until_ts", 0.0)
         if restore_conservation and self.features.conservation_mode:
-            ok, msg = self.set_conservation_mode(True)
+            ok, msg = self.set_conservation_mode(True, allow_elevation=allow_elevation)
             if not ok:
                 return False, msg
+            self.settings.set("one_time_full_charge_active", False)
+            self.settings.set("one_time_full_charge_until_ts", 0.0)
             return True, "Conservação 80% restaurada."
+        self.settings.set("one_time_full_charge_active", False)
+        self.settings.set("one_time_full_charge_until_ts", 0.0)
         return True, "Temporizador de carga 100% cancelado."
 
     def check_one_time_full_charge_tick(self) -> Optional[Dict[str, Any]]:
@@ -418,7 +462,7 @@ class SmartFeaturesMixin:
         else:
             return None
 
-        ok, _ = self.cancel_one_time_full_charge(restore_conservation=True)
+        ok, _ = self.cancel_one_time_full_charge(restore_conservation=True, allow_elevation=False)
         if not ok:
             return None
         return {
@@ -1001,7 +1045,8 @@ class SmartFeaturesMixin:
             except Exception:
                 return default
 
-        percent_used = max(0, min(100, _as_int("percent_used", -1)))
+        raw_used = _as_int("percent_used", -1)
+        percent_used = max(0, min(100, raw_used)) if raw_used >= 0 else -1
         avail_spare = max(0, min(100, _as_int("avail_spare", 100)))
         spare_thresh = max(0, min(100, _as_int("spare_thresh", 10)))
         written_bytes = _as_int("total_data_written", 0)
@@ -1083,9 +1128,17 @@ class SmartFeaturesMixin:
                 )
                 crit = nv_ctrl.get("SmartCriticalWarning")
                 parsed["critical_warning"] = ", ".join(str(x) for x in crit) if crit else ""
-                if ctrl_name:
-                    udisks_by_ctrl[ctrl_name] = parsed
-                udisks_by_ctrl.setdefault("__first__", parsed)
+                has_real_smart = bool(
+                    smart_raw
+                    or parsed.get("health_percent") is not None
+                    or parsed.get("power_on_hours", 0) > 0
+                    or parsed.get("tbw_tb", 0.0) > 0.0
+                    or parsed.get("critical_warning")
+                )
+                if has_real_smart:
+                    if ctrl_name:
+                        udisks_by_ctrl[ctrl_name] = parsed
+                    udisks_by_ctrl.setdefault("__first__", parsed)
         except Exception:
             pass
 
@@ -1190,9 +1243,20 @@ class SmartFeaturesMixin:
         self._last_nvme_health_scan = now
         return results
 
+    def get_nvme_temp_alert_enabled(self) -> bool:
+        """Retorna True se o alerta térmico de SSD NVMe estiver ativado (desativado por padrão)."""
+        return bool(self.settings.get("nvme_temp_alert_enabled", False))
+
+    def set_nvme_temp_alert_enabled(self, enabled: bool) -> None:
+        self.settings.set("nvme_temp_alert_enabled", bool(enabled))
+
     def check_nvme_thermal_alert(self) -> Optional[Dict[str, str]]:
-        """Dispara alerta térmico quando algum SSD NVMe atinge temperatura crítica (>= 68°C)."""
+        """Dispara alerta térmico do SSD apenas se o usuário ativar explicitamente e fora de jogos."""
         if not self.features.nvme_health:
+            return None
+        if not self.get_nvme_temp_alert_enabled():
+            return None
+        if self.get_active_game():
             return None
         thr = float(self.settings.get("nvme_temp_alert_c", 68.0) or 68.0)
         now = time.time()
@@ -1211,3 +1275,147 @@ class SmartFeaturesMixin:
                     "urgency": "critical",
                 }
         return None
+
+    # =========================================================================
+    # 16. Gatilhos Automáticos (Bateria Baixa & Horário Silencioso) + Pós-Suspensão
+    # =========================================================================
+    def get_automation_triggers_config(self) -> Dict[str, Any]:
+        return {
+            "low_battery_eco_enabled": bool(self.settings.get("low_battery_eco_enabled", False)),
+            "low_battery_eco_threshold": max(5, min(50, int(self.settings.get("low_battery_eco_threshold", 20) or 20))),
+            "quiet_hours_enabled": bool(self.settings.get("quiet_hours_enabled", False)),
+            "quiet_hours_start": str(self.settings.get("quiet_hours_start", "23:00") or "23:00"),
+            "quiet_hours_end": str(self.settings.get("quiet_hours_end", "07:00") or "07:00"),
+            "quiet_hours_rgb_off": bool(self.settings.get("quiet_hours_rgb_off", True)),
+        }
+
+    def set_automation_triggers_config(self, **kwargs: Any) -> None:
+        updates: Dict[str, Any] = {}
+        if "low_battery_eco_enabled" in kwargs:
+            updates["low_battery_eco_enabled"] = bool(kwargs["low_battery_eco_enabled"])
+        if "low_battery_eco_threshold" in kwargs:
+            updates["low_battery_eco_threshold"] = max(5, min(50, int(kwargs["low_battery_eco_threshold"])))
+        for k in ("quiet_hours_start", "quiet_hours_end"):
+            if k in kwargs and re.match(r"^\d{2}:\d{2}$", str(kwargs[k]).strip()):
+                updates[k] = str(kwargs[k]).strip()
+        if "quiet_hours_enabled" in kwargs:
+            updates["quiet_hours_enabled"] = bool(kwargs["quiet_hours_enabled"])
+        if "quiet_hours_rgb_off" in kwargs:
+            updates["quiet_hours_rgb_off"] = bool(kwargs["quiet_hours_rgb_off"])
+        if updates:
+            self.settings.update_many(updates)
+
+    @staticmethod
+    def _is_in_quiet_window(start_hhmm: str, end_hhmm: str, now_minutes: int) -> bool:
+        try:
+            sh, sm = (int(p) for p in start_hhmm.split(":", 1))
+            eh, em = (int(p) for p in end_hhmm.split(":", 1))
+            s_min = (sh % 24) * 60 + (sm % 60)
+            e_min = (eh % 24) * 60 + (em % 60)
+        except Exception:
+            return False
+        if s_min == e_min:
+            return False
+        if s_min < e_min:
+            return s_min <= now_minutes < e_min
+        return now_minutes >= s_min or now_minutes < e_min
+
+    def check_automation_triggers(self, now_minutes: Optional[int] = None) -> List[Dict[str, Any]]:
+        """Avalia gatilhos de Bateria Baixa (Eco-Mode) e Horário Silencioso."""
+        events: List[Dict[str, Any]] = []
+        cfg = self.get_automation_triggers_config()
+
+        # 1. Gatilho de Bateria Baixa -> Modo Viagem
+        if cfg["low_battery_eco_enabled"] and self.features.eco_travel and self.features.battery:
+            bat = self.get_battery_info()
+            thr = cfg["low_battery_eco_threshold"]
+            if bat.available:
+                if bat.ac_connected or bat.capacity_percent > (thr + 3):
+                    self._low_bat_eco_triggered = False
+                elif 0 < bat.capacity_percent <= thr and not self.get_eco_travel_mode() and not getattr(self, "_low_bat_eco_triggered", False):
+                    ok, _ = self.set_eco_travel_mode(True, allow_elevation=False)
+                    if ok:
+                        self._low_bat_eco_triggered = True
+                        events.append({
+                            "type": "low_battery_eco",
+                            "percent": bat.capacity_percent,
+                            "threshold": thr,
+                        })
+
+        # 2. Horário Silencioso (ex: 23:00 -> 07:00)
+        if cfg["quiet_hours_enabled"]:
+            if now_minutes is None:
+                lt = time.localtime()
+                now_minutes = lt.tm_hour * 60 + lt.tm_min
+            in_window = self._is_in_quiet_window(cfg["quiet_hours_start"], cfg["quiet_hours_end"], int(now_minutes))
+            if in_window and not getattr(self, "_quiet_hours_active", False) and not self.get_active_game():
+                self._quiet_hours_active = True
+                self._pre_quiet_profile = self.get_platform_profile() if self.features.platform_profile else None
+                if self.features.platform_profile and "low-power" in self.get_supported_canonical_profiles():
+                    self.set_platform_profile("low-power", allow_elevation=False)
+                if cfg["quiet_hours_rgb_off"] and self.features.rgb_keyboard:
+                    rgb = self.get_rgb_keyboard_state()
+                    self._pre_quiet_rgb_state = dict(rgb)
+                    if rgb.get("mode") != "off":
+                        self.set_rgb_keyboard_state("off", rgb["zones"], 0, rgb["speed"], allow_elevation=False, persist=False)
+                events.append({"type": "quiet_hours_entered", "start": cfg["quiet_hours_start"], "end": cfg["quiet_hours_end"]})
+            elif not in_window and getattr(self, "_quiet_hours_active", False):
+                self._quiet_hours_active = False
+                prev_prof = getattr(self, "_pre_quiet_profile", None)
+                self._pre_quiet_profile = None
+                if prev_prof and self.features.platform_profile and not self.get_active_game():
+                    self.set_platform_profile(prev_prof, allow_elevation=False)
+                prev_rgb = getattr(self, "_pre_quiet_rgb_state", None)
+                self._pre_quiet_rgb_state = None
+                if isinstance(prev_rgb, dict) and self.features.rgb_keyboard and prev_rgb.get("mode") != "off":
+                    self.set_rgb_keyboard_state(
+                        prev_rgb["mode"], prev_rgb["zones"], prev_rgb["brightness"], prev_rgb["speed"],
+                        allow_elevation=False, persist=False,
+                    )
+                events.append({"type": "quiet_hours_exited"})
+
+        return events
+
+    def reapply_state_after_resume(self) -> Dict[str, Any]:
+        """Reaplica ajustes resetados pelo kernel/EC ao acordar da suspensão (s2idle/deep)."""
+        applied: List[str] = []
+
+        if self.features.usb_wakeup and bool(self.settings.get("usb_wakeup_blocked", False)):
+            ok_usb, _ = self.set_usb_wakeup_blocked(True, allow_elevation=False)
+            if ok_usb:
+                applied.append("Wake-on-USB")
+
+        if self.features.custom_tdp:
+            pl1 = int(self.settings.get("custom_pl1_w", 0) or 0)
+            pl2 = int(self.settings.get("custom_pl2_w", 0) or 0)
+            if pl1 >= 10 and pl2 >= pl1 and (self.get_eco_travel_mode() or self.get_platform_profile() == "custom"):
+                ok_tdp, _ = self.set_cpu_tdp_limits(pl1, pl2, allow_elevation=False)
+                if ok_tdp:
+                    applied.append(f"TDP {pl1}/{pl2}W")
+
+        if self.features.cpu_undervolt and not self._has_undervolt_canary():
+            c_mv = int(self.settings.get("undervolt_core_mv", 0) or 0)
+            ca_mv = int(self.settings.get("undervolt_cache_mv", 0) or 0)
+            if c_mv < 0 or ca_mv < 0:
+                ok_uv, _ = self.apply_undervolt_offsets(c_mv, ca_mv, allow_elevation=False)
+                if ok_uv:
+                    self._clear_undervolt_canary()
+                    applied.append(f"Undervolt {c_mv}mV")
+
+        if self.features.fan_control and self.get_custom_fan_curve().get("enabled"):
+            if self.apply_dynamic_fan_curve_tick(force=True) is not None:
+                applied.append("Curva Fan")
+
+        if self.features.rgb_keyboard:
+            rgb_msg = self.sync_rgb_with_context()
+            if rgb_msg:
+                applied.append("RGB")
+            else:
+                rgb = self.get_rgb_keyboard_state()
+                ok_rgb, _ = self.set_rgb_keyboard_state(
+                    rgb["mode"], rgb["zones"], rgb["brightness"], rgb["speed"], allow_elevation=False, persist=False
+                )
+                if ok_rgb:
+                    applied.append("RGB")
+
+        return {"ok": True, "applied": applied, "summary": ", ".join(applied) if applied else "Estado preservado"}

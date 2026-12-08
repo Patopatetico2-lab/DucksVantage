@@ -1,7 +1,8 @@
 """Botão interativo de captura de tecla/atalho global para o Remapper (Qt + evdev)."""
 
+import time
 from typing import Iterable, List, Optional
-from core.qt_compat import QPushButton, Qt, Signal, QFont, QKeySequence, QTimer
+from core.qt_compat import QPushButton, Qt, Signal, QFont, QKeySequence, QTimer, QEvent
 from core.key_mapper import (
     MODIFIER_ORDER,
     format_shortcut,
@@ -55,6 +56,7 @@ class KeyCaptureButton(QPushButton):
         self.backend = backend
         self._capturing = False
         self._evdev_capturing = False
+        self._last_evdev_commit_ts = 0.0
         self._current_seq = clean_initial
 
         parsed_code, parsed_mods = parse_shortcut_to_evdev(clean_initial)
@@ -168,14 +170,27 @@ class KeyCaptureButton(QPushButton):
         if not is_valid_shortcut(seq) and ev_code > 0:
             seq = format_shortcut(ev_code, ev_mods)
         if is_valid_shortcut(seq):
+            self._last_evdev_commit_ts = time.monotonic()
             self._commit_captured(seq, ev_code, ev_mods)
             return True
 
         self._stop_capture(restore_text=True)
         return True
 
+    def event(self, ev):
+        if self._capturing and ev is not None and ev.type() == QEvent.Type.ShortcutOverride:
+            ev.accept()
+            return True
+        return super().event(ev)
+
     def keyPressEvent(self, event):
         if not self._capturing:
+            if (
+                (time.monotonic() - self._last_evdev_commit_ts) < 0.35
+                and int(event.key()) in (int(Qt.Key.Key_Space), int(Qt.Key.Key_Return), int(Qt.Key.Key_Enter))
+            ):
+                event.accept()
+                return
             super().keyPressEvent(event)
             return
 
@@ -231,6 +246,16 @@ class KeyCaptureButton(QPushButton):
 
         parsed_code, parsed_mods = parse_shortcut_to_evdev(seq)
         self._commit_captured(seq, parsed_code, parsed_mods or mods_list)
+
+    def keyReleaseEvent(self, event):
+        if not self._capturing:
+            if (
+                (time.monotonic() - self._last_evdev_commit_ts) < 0.35
+                and int(event.key()) in (int(Qt.Key.Key_Space), int(Qt.Key.Key_Return), int(Qt.Key.Key_Enter))
+            ):
+                event.accept()
+                return
+        super().keyReleaseEvent(event)
 
     def focusOutEvent(self, event):
         if self._capturing:

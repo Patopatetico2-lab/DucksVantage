@@ -63,7 +63,7 @@ class CpuThermalUndervoltMixin:
         return PermissionsManager.write_cpu_governor_all(governor, allow_elevation=allow_elevation)
 
     def get_cpu_tdp_limits(self) -> Tuple[int, int]:
-        """Lê os limites atuais de potência PL1 (Sustentado) e PL2 (Boost) em Watts."""
+        """Lê os limites atuais de potência PL1 (Sustentado) e PL2 (Boost) em Watts (Intel RAPL ou AMD WMI/ryzenadj)."""
         pl1_w = int(self.settings.get("custom_pl1_w", 45))
         pl2_w = int(self.settings.get("custom_pl2_w", 70))
 
@@ -71,38 +71,74 @@ class CpuThermalUndervoltMixin:
             raw_pl1 = self._read_file_int(self.paths.rapl_pl1, 0)
             if raw_pl1 > 0:
                 pl1_w = max(10, min(115, raw_pl1 // 1_000_000))
+        elif getattr(self, "_tdp_backend", "") == "wmi-ppt" and self.paths.lenovo_wmi_attr_dir:
+            raw_p1 = self._read_file_int(os.path.join(self.paths.lenovo_wmi_attr_dir, "ppt_pl1_spl", "current_value"), 0)
+            if raw_p1 > 0:
+                pl1_w = max(10, min(115, raw_p1))
+
         if self.paths.rapl_pl2:
             raw_pl2 = self._read_file_int(self.paths.rapl_pl2, 0)
             if raw_pl2 > 0:
                 pl2_w = max(15, min(135, raw_pl2 // 1_000_000))
+        elif getattr(self, "_tdp_backend", "") == "wmi-ppt" and self.paths.lenovo_wmi_attr_dir:
+            raw_p2 = self._read_file_int(os.path.join(self.paths.lenovo_wmi_attr_dir, "ppt_pl2_sppt", "current_value"), 0)
+            if raw_p2 > 0:
+                pl2_w = max(15, min(135, raw_p2))
         return pl1_w, pl2_w
 
     def set_cpu_tdp_limits(self, pl1_w: int, pl2_w: int, allow_elevation: bool = True) -> Tuple[bool, str]:
-        """Define os limites de TDP PL1 (Long Term) e PL2 (Short Term) em Watts via Intel RAPL."""
+        """Define os limites de TDP PL1 (Sustentado) e PL2 (Boost) via Intel RAPL, Lenovo WMI PPT ou ryzenadj."""
         pl1_w = max(10, min(95, int(pl1_w)))
         pl2_w = max(pl1_w, min(115, int(pl2_w)))
 
         self.settings.set("custom_pl1_w", pl1_w)
         self.settings.set("custom_pl2_w", pl2_w)
 
-        if not self.paths.rapl_pl1 or not self.paths.rapl_pl2:
-            return False, "Interface RAPL de controle de TDP não encontrada neste processador."
+        if self.paths.rapl_pl1 and self.paths.rapl_pl2:
+            pl1_uw = str(pl1_w * 1_000_000)
+            pl2_uw = str(pl2_w * 1_000_000)
+            pairs = [
+                (self.paths.rapl_pl1, pl1_uw),
+                (self.paths.rapl_pl2, pl2_uw),
+            ]
+            if self.paths.rapl_mmio_pl1 and self.paths.rapl_mmio_pl2:
+                pairs.append((self.paths.rapl_mmio_pl1, pl1_uw))
+                pairs.append((self.paths.rapl_mmio_pl2, pl2_uw))
 
-        pl1_uw = str(pl1_w * 1_000_000)
-        pl2_uw = str(pl2_w * 1_000_000)
+            ok, msg = PermissionsManager.write_multiple_sysfs_values(pairs, allow_elevation=allow_elevation)
+            if ok:
+                return True, f"Limites TDP aplicados com sucesso: PL1 = {pl1_w}W | PL2 = {pl2_w}W."
+            return False, msg
 
-        pairs = [
-            (self.paths.rapl_pl1, pl1_uw),
-            (self.paths.rapl_pl2, pl2_uw),
-        ]
-        if self.paths.rapl_mmio_pl1 and self.paths.rapl_mmio_pl2:
-            pairs.append((self.paths.rapl_mmio_pl1, pl1_uw))
-            pairs.append((self.paths.rapl_mmio_pl2, pl2_uw))
+        if getattr(self, "_tdp_backend", "") == "wmi-ppt" and self.paths.lenovo_wmi_attr_dir:
+            p1_path = os.path.join(self.paths.lenovo_wmi_attr_dir, "ppt_pl1_spl", "current_value")
+            p2_path = os.path.join(self.paths.lenovo_wmi_attr_dir, "ppt_pl2_sppt", "current_value")
+            self._ensure_custom_profile_for_wmi(p1_path, allow_elevation=allow_elevation)
+            ok, msg = PermissionsManager.write_multiple_sysfs_values(
+                [(p1_path, str(pl1_w)), (p2_path, str(pl2_w))], allow_elevation=allow_elevation
+            )
+            if ok:
+                return True, f"Limites AMD PPT aplicados via WMI: SPL = {pl1_w}W | SPPT = {pl2_w}W."
+            return False, msg
 
-        ok, msg = PermissionsManager.write_multiple_sysfs_values(pairs, allow_elevation=allow_elevation)
-        if ok:
-            return True, f"Limites TDP aplicados com sucesso: PL1 = {pl1_w}W | PL2 = {pl2_w}W."
-        return False, msg
+        if (getattr(self, "_tdp_backend", "") == "ryzenadj" or self.get_cpu_vendor() == "AMD") and shutil.which("ryzenadj"):
+            pl1_mw = pl1_w * 1000
+            pl2_mw = pl2_w * 1000
+            cmd = ["ryzenadj", f"--stapm-limit={pl1_mw}", f"--slow-limit={pl1_mw}", f"--fast-limit={pl2_mw}"]
+            try:
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+                if res.returncode == 0:
+                    return True, f"Limites Ryzen TDP aplicados: STAPM = {pl1_w}W | PPT Fast = {pl2_w}W."
+                if allow_elevation and shutil.which("pkexec"):
+                    res2 = subprocess.run(["pkexec"] + cmd, capture_output=True, text=True, timeout=10)
+                    if res2.returncode == 0:
+                        return True, f"Limites Ryzen TDP aplicados via Polkit: STAPM = {pl1_w}W | Fast = {pl2_w}W."
+                    return False, f"ryzenadj falhou: {(res2.stderr or res2.stdout).strip()}"
+                return False, f"ryzenadj sem permissão: {(res.stderr or res.stdout).strip()}"
+            except Exception as e:
+                return False, f"Erro ao executar ryzenadj: {e}"
+
+        return False, "Interface RAPL / AMD PPT de controle de TDP não encontrada neste processador."
 
     # =========================================================================
     # ELITE 5: Mapeador de Teclas Personalizadas (Tecla Copilot F8/F23 & Atalhos)
@@ -240,7 +276,14 @@ class CpuThermalUndervoltMixin:
                 "accent": "#fbbf24" if new_state else "#34d399"
             }
 
-        if action_id == "custom_command" and custom_cmd.strip():
+        if action_id == "custom_command":
+            if not custom_cmd.strip():
+                return {
+                    "action": action_id,
+                    "ok": False,
+                    "osd_type": "",
+                    "error": "Nenhum comando personalizado configurado.",
+                }
             try:
                 subprocess.Popen(
                     custom_cmd.strip(),
@@ -307,7 +350,90 @@ class CpuThermalUndervoltMixin:
         if batch:
             self.settings.update_many(batch)
 
-    def _restore_eco_side_effects(self, restore_profile: bool = True) -> Tuple[bool, str]:
+    def set_nvidia_pci_power_control(self, mode: str, allow_elevation: bool = True) -> Tuple[bool, str]:
+        """Define o controle PCIe Runtime PM da GPU NVIDIA ('auto' = permite D3cold, 'on' = mantém sempre ativa)."""
+        ctrl_path = self.paths.nvidia_pci_power_control
+        if not ctrl_path or not os.path.exists(ctrl_path):
+            return False, "Controle de energia PCIe da GPU NVIDIA não encontrado."
+        target = "on" if str(mode or "").lower().strip() == "on" else "auto"
+        ok, msg = PermissionsManager.write_sysfs_value(ctrl_path, target, allow_elevation=allow_elevation)
+        if not ok:
+            return False, msg
+        self._cached_nvidia_metrics = None
+        self._last_nvidia_smi_time = 0.0
+        self._cached_nvidia_wakelocks = None
+        self._last_nvidia_wakelock_scan = 0.0
+        if target == "on":
+            self._wait_nvidia_gpu_awake(timeout_s=0.6)
+            return True, "GPU NVIDIA mantida ativa (modo PCIe 'on', sem repouso D3cold)."
+        return True, "GPU NVIDIA em gerenciamento automático Optimus (entra em repouso D3cold quando ociosa)."
+
+    def _wait_nvidia_gpu_awake(self, timeout_s: float = 0.5) -> bool:
+        """Aguarda brevemente o PCIe runtime_status sair de 'suspended' após acordar a GPU."""
+        if not self.paths.nvidia_drm_card:
+            return True
+        rt_path = os.path.join(self.paths.nvidia_drm_card, "device", "power", "runtime_status")
+        if not os.path.exists(rt_path):
+            return True
+        deadline = time.time() + max(0.05, float(timeout_s))
+        while time.time() < deadline:
+            rt = (self._read_file_text(rt_path) or "active").lower()
+            if "suspend" not in rt:
+                return True
+            time.sleep(0.05)
+        rt_end = (self._read_file_text(rt_path) or "active").lower()
+        return "suspend" not in rt_end
+
+    def wake_nvidia_gpu(
+        self,
+        keep_awake: bool = False,
+        restore_control: Optional[str] = None,
+        allow_elevation: bool = True,
+    ) -> Tuple[bool, str]:
+        """
+        Acorda a GPU NVIDIA do estado D3cold (repouso profundo), reativa telemetria NVML
+        e restaura o controle PCIe desejado ('on' se keep_awake ou restore_control=='on', senão 'auto').
+        """
+        ctrl_path = self.paths.nvidia_pci_power_control
+        if not ctrl_path:
+            return False, "GPU dedicada NVIDIA não detectada para despertar."
+
+        ok_on, msg_on = PermissionsManager.write_sysfs_value(ctrl_path, "on", allow_elevation=allow_elevation)
+        if not ok_on:
+            return False, f"Não foi possível acordar a GPU NVIDIA: {msg_on}"
+
+        awake = self._wait_nvidia_gpu_awake(timeout_s=0.5)
+        self._cached_nvidia_metrics = None
+        self._last_nvidia_smi_time = 0.0
+        self._cached_nvidia_wakelocks = None
+        self._last_nvidia_wakelock_scan = 0.0
+
+        # Tentar re-inicializar NVML caso tenha iniciado com a GPU suspensa
+        if not getattr(self, "_nvml_initialized", False):
+            try:
+                from core.mixins.telemetry_battery import HAS_PYNVML, pynvml as _pynvml
+                if HAS_PYNVML and _pynvml is not None:
+                    _pynvml.nvmlInit()
+                    self._nvml_initialized = True
+                    self.nvidia_available = True
+            except Exception:
+                pass
+
+        final_ctrl = "on" if keep_awake else (
+            restore_control if restore_control in ("on", "auto") else "auto"
+        )
+        if final_ctrl == "auto":
+            PermissionsManager.write_sysfs_value(ctrl_path, "auto", allow_elevation=False)
+
+        if awake:
+            if final_ctrl == "on":
+                return True, "GPU NVIDIA acordada e mantida ativa."
+            return True, "GPU NVIDIA acordada e pronta para uso (Optimus automático restaurado)."
+        return True, "Sinal de despertar enviado à GPU NVIDIA."
+
+    def _restore_eco_side_effects(
+        self, restore_profile: bool = True, allow_elevation: bool = True
+    ) -> Tuple[bool, str]:
         """Restaura exatamente o estado salvo antes da ativação do Modo Viagem."""
         if getattr(self, "_restoring_eco_mode", False):
             return True, ""
@@ -319,7 +445,7 @@ class CpuThermalUndervoltMixin:
             else:
                 cfg = self.get_eco_travel_config()
                 applied = {
-                    k for k in ("profile", "conservation", "turbo_off", "tdp_limit", "kbd_off", "dim_brightness")
+                    k for k in ("profile", "conservation", "turbo_off", "tdp_limit", "gpu_d3cold", "kbd_off", "dim_brightness")
                     if cfg.get(k, False)
                 }
 
@@ -331,6 +457,8 @@ class CpuThermalUndervoltMixin:
             prev_kbd = int(self.settings.get("pre_eco_kbd", 1))
             prev_turbo = bool(self.settings.get("pre_eco_turbo", True))
             prev_cons = bool(self.settings.get("pre_eco_conservation", False))
+            prev_gpu_ctrl = str(self.settings.get("pre_eco_gpu_pci_control", "") or "").strip().lower()
+            prev_gpu_awake = bool(self.settings.get("pre_eco_gpu_was_awake", False))
 
             if restore_profile and "profile" in applied and self.paths.platform_profile:
                 pairs.append((self.paths.platform_profile, prev_prof))
@@ -347,6 +475,10 @@ class CpuThermalUndervoltMixin:
             if "kbd_off" in applied and self.paths.kbd_backlight:
                 pairs.append((self.paths.kbd_backlight, str(prev_kbd)))
 
+            if "gpu_d3cold" in applied and self.paths.nvidia_pci_power_control:
+                # Acorda a GPU NVIDIA do estado D3cold primeiro ('on') antes de restaurar política
+                pairs.append((self.paths.nvidia_pci_power_control, "on"))
+
             if "tdp_limit" in applied and self.paths.rapl_pl1 and self.paths.rapl_pl2:
                 saved_tdp = self.settings.get("pre_eco_tdp", [])
                 if isinstance(saved_tdp, list) and len(saved_tdp) >= 2:
@@ -360,15 +492,44 @@ class CpuThermalUndervoltMixin:
                     pairs.append((self.paths.rapl_mmio_pl1, str(pl1_def * 1_000_000)))
                     pairs.append((self.paths.rapl_mmio_pl2, str(pl2_def * 1_000_000)))
 
-            ok, msg = PermissionsManager.write_multiple_sysfs_values(pairs) if pairs else (True, "")
+            ok, msg = (
+                PermissionsManager.write_multiple_sysfs_values(pairs, allow_elevation=allow_elevation)
+                if pairs
+                else (True, "")
+            )
+
+            if "gpu_d3cold" in applied and self.paths.nvidia_pci_power_control:
+                # Aguarda despertar real da GPU e reativa telemetria/NVML
+                self._wait_nvidia_gpu_awake(timeout_s=0.5)
+                self._cached_nvidia_metrics = None
+                self._last_nvidia_smi_time = 0.0
+                self._cached_nvidia_wakelocks = None
+                self._last_nvidia_wakelock_scan = 0.0
+                if not getattr(self, "_nvml_initialized", False):
+                    try:
+                        from core.mixins.telemetry_battery import HAS_PYNVML, pynvml as _pynvml
+                        if HAS_PYNVML and _pynvml is not None:
+                            _pynvml.nvmlInit()
+                            self._nvml_initialized = True
+                            self.nvidia_available = True
+                    except Exception:
+                        pass
+                # Só devolve 'auto' se a política anterior não estava forçada em 'on'
+                if prev_gpu_ctrl != "on":
+                    PermissionsManager.write_sysfs_value(
+                        self.paths.nvidia_pci_power_control, "auto", allow_elevation=False
+                    )
 
             if "profile" in applied and self.features.cpu_governor and prev_gov:
                 avail_govs = self.get_available_cpu_governors()
-                if prev_gov in avail_govs:
+                # Em intel_pstate, evita restaurar governor 'performance' que trava EPP/power-profiles-daemon
+                if prev_gov in avail_govs and not (self._is_intel_pstate_active() and prev_gov == "performance"):
                     self.set_cpu_governor(prev_gov, allow_elevation=False)
 
             if restore_profile and "profile" in applied:
                 self._sync_cpu_epp_for_profile(prev_prof)
+                if hasattr(self, "_sync_power_profiles_daemon"):
+                    self._sync_power_profiles_daemon(prev_prof)
 
             if "refresh_min" in applied and self.features.refresh_rate:
                 prev_hz = int(self.settings.get("pre_eco_refresh_hz", 0) or 0)
@@ -395,12 +556,15 @@ class CpuThermalUndervoltMixin:
                 "eco_applied_actions": [],
                 "eco_travel_mode": False,
                 "pre_eco_governor": "",
+                "pre_eco_gpu_pci_control": "",
+                "pre_eco_gpu_was_awake": False,
             })
             if restore_profile and ok and "profile" in applied:
                 self._max_power_active = (prev_prof == "max-power")
                 self._last_raw_profile = self._read_raw_platform_profile()
                 self._last_profile = prev_prof
                 self._sync_platform_profile_cache(self._last_raw_profile)
+                self.apply_fan_mode_for_profile(prev_prof, allow_elevation=False)
             if "conservation" in applied and ok:
                 self._last_conservation = prev_cons
             if "kbd_off" in applied and ok:
@@ -409,7 +573,7 @@ class CpuThermalUndervoltMixin:
         finally:
             self._restoring_eco_mode = False
 
-    def set_eco_travel_mode(self, enable: bool) -> Tuple[bool, str]:
+    def set_eco_travel_mode(self, enable: bool, allow_elevation: bool = True) -> Tuple[bool, str]:
         """
         Ativa/desativa o 'Modo Viagem (Eco-Mode Extremo)' aplicando apenas as opções
         habilitadas pelo usuário em get_eco_travel_config() e restaurando exatamente
@@ -426,7 +590,6 @@ class CpuThermalUndervoltMixin:
             if cfg["conservation"] and self.paths.conservation_mode:
                 self.settings.set("pre_eco_conservation", bool(self.get_conservation_mode()))
                 pairs.append((self.paths.conservation_mode, "1"))
-                self.settings.set("rapid_charge", False)
                 applied.append("conservation")
 
             if cfg["profile"] and (self.paths.platform_profile or self.features.cpu_governor):
@@ -454,6 +617,16 @@ class CpuThermalUndervoltMixin:
                 applied.append("kbd_off")
 
             if cfg["gpu_d3cold"] and self.paths.nvidia_pci_power_control:
+                cur_pci = (self._read_file_text(self.paths.nvidia_pci_power_control) or "auto").strip().lower()
+                was_awake = True
+                if self.paths.nvidia_drm_card:
+                    rt_p = os.path.join(self.paths.nvidia_drm_card, "device", "power", "runtime_status")
+                    rt_s = (self._read_file_text(rt_p) or "active").lower()
+                    was_awake = "suspend" not in rt_s
+                self.settings.update_many({
+                    "pre_eco_gpu_pci_control": cur_pci if cur_pci in ("on", "auto") else "auto",
+                    "pre_eco_gpu_was_awake": was_awake,
+                })
                 pairs.append((self.paths.nvidia_pci_power_control, "auto"))
                 applied.append("gpu_d3cold")
 
@@ -467,9 +640,13 @@ class CpuThermalUndervoltMixin:
                     pairs.append((self.paths.rapl_mmio_pl2, str(25 * 1_000_000)))
                 applied.append("tdp_limit")
 
-            ok, msg = PermissionsManager.write_multiple_sysfs_values(pairs) if pairs else (True, "")
+            ok, msg = (
+                PermissionsManager.write_multiple_sysfs_values(pairs, allow_elevation=allow_elevation)
+                if pairs
+                else (True, "")
+            )
             if cfg["profile"] and self.features.cpu_governor:
-                gov_ok, gov_msg = self.set_cpu_governor("powersave")
+                gov_ok, gov_msg = self.set_cpu_governor("powersave", allow_elevation=allow_elevation)
                 if not pairs:
                     ok, msg = gov_ok, gov_msg
 
@@ -477,9 +654,9 @@ class CpuThermalUndervoltMixin:
                 try:
                     ref_info = self.get_display_refresh_info()
                     if ref_info.available and len(ref_info.available_rates) > 1:
-                        min_hz = min(ref_info.available_rates)
+                        min_hz = self._get_safe_low_refresh_rate(ref_info)
                         self.settings.set("pre_eco_refresh_hz", int(ref_info.current_hz))
-                        if ref_info.current_hz != min_hz:
+                        if ref_info.current_hz > min_hz:
                             ok_hz, _ = self.set_refresh_rate(min_hz)
                             if ok_hz:
                                 applied.append("refresh_min")
@@ -508,6 +685,9 @@ class CpuThermalUndervoltMixin:
                 elif not applied:
                     ok, msg = False, msg_br
 
+            if not ok:
+                return False, msg
+
             self.settings.set("eco_applied_actions", applied)
             self.settings.set("eco_travel_mode", True)
             if "profile" in applied:
@@ -515,12 +695,13 @@ class CpuThermalUndervoltMixin:
                 self._last_raw_profile = self._read_raw_platform_profile()
                 self._last_profile = "low-power"
             if "conservation" in applied:
+                self.settings.set("rapid_charge", False)
                 self._last_conservation = True
             if "kbd_off" in applied:
                 self._last_kbd_bright = 0
-            return ok, "Modo Viagem (Eco-Mode Extremo) ativado." if ok else msg
+            return True, "Modo Viagem (Eco-Mode Extremo) ativado."
         else:
-            ok, msg = self._restore_eco_side_effects(restore_profile=True)
+            ok, msg = self._restore_eco_side_effects(restore_profile=True, allow_elevation=allow_elevation)
             return ok, "Modo Viagem desativado. Configurações restauradas." if ok else msg
 
 
@@ -621,11 +802,17 @@ class CpuThermalUndervoltMixin:
         """Retorna True quando o EC expõe apenas modo binário (Auto vs Rotação Máxima via VPC2004/fan_mode)."""
         return bool(self.paths.fan_mode and not self.has_continuous_fan_control())
 
+    def _is_intel_pstate_active(self) -> bool:
+        """Retorna True se o driver ativo de frequência da CPU for intel_pstate."""
+        drv = (self._read_file_text("/sys/devices/system/cpu/cpu0/cpufreq/scaling_driver") or "").lower()
+        return "intel_pstate" in drv
+
     def _pulse_vpc_fan_boost(self, allow_elevation: bool = False) -> bool:
         """
-        Garante rotação máxima contínua (~5600 RPM) via VPC2004/fan_mode no Lenovo LOQ/IdeaPad.
-        O firmware entra em ciclo Dust-Clean que pausa após ~6.5s mantendo fan_mode==3;
-        pulsar '0' -> '2' reinicia o ciclo sem deixar fan1_input cair para 0 RPM.
+        Ativa rotação máxima (~5500 RPM) via VPC2004/fan_mode no Lenovo LOQ/IdeaPad.
+        Importante: escrever '0' seguido de '2' em 60ms enquanto fan_mode==3 CANCELA o boost
+        de volta para 133 no EC do LOQ! Quando cur_fm==3, o Turbo já está ativo; só escrevemos
+        '2' quando cur_fm != 3 (ativação inicial ou após o fim natural do ciclo do EC).
         """
         fm_path = self.paths.fan_mode
         if not fm_path or not os.path.exists(fm_path):
@@ -635,11 +822,14 @@ class CpuThermalUndervoltMixin:
 
         cur_fm = self._read_file_int(fm_path, default=-1)
         if cur_fm == 3:
-            PermissionsManager.write_sysfs_value(fm_path, "0", allow_elevation=allow_elevation)
-            time.sleep(0.06)
+            self._last_ec_fan_mode = 3
+            return True
+
         ok, _ = PermissionsManager.write_sysfs_value(fm_path, "2", allow_elevation=allow_elevation)
         if ok:
             self._last_vpc_boost_pulse_ts = time.time()
+            after_fm = self._read_file_int(fm_path, default=3)
+            self._last_ec_fan_mode = after_fm if after_fm >= 0 else 3
         return ok
 
     @staticmethod
@@ -689,9 +879,16 @@ class CpuThermalUndervoltMixin:
             if fs_path and os.path.exists(fs_path) and (allow_elevation or os.access(fs_path, os.W_OK)):
                 ok, _ = PermissionsManager.write_sysfs_value(fs_path, "0", allow_elevation=allow_elevation)
                 wrote_any = wrote_any or ok
-            if self.paths.fan_mode and os.path.exists(self.paths.fan_mode) and (allow_elevation or os.access(self.paths.fan_mode, os.W_OK)):
-                ok, _ = PermissionsManager.write_sysfs_value(self.paths.fan_mode, "0", allow_elevation=allow_elevation)
-                wrote_any = wrote_any or ok
+            if self.paths.fan_mode and os.path.exists(self.paths.fan_mode):
+                cur_fm = self._read_file_int(self.paths.fan_mode, default=-1)
+                if cur_fm in (0, 133):
+                    self._last_ec_fan_mode = cur_fm
+                    wrote_any = True
+                elif allow_elevation or os.access(self.paths.fan_mode, os.W_OK):
+                    ok, _ = PermissionsManager.write_sysfs_value(self.paths.fan_mode, "0", allow_elevation=allow_elevation)
+                    if ok:
+                        self._last_ec_fan_mode = self._read_file_int(self.paths.fan_mode, default=0)
+                    wrote_any = wrote_any or ok
             self._last_applied_pwm = -1
             self._fan_override_applied_by_app = False
             return True if wrote_any or not (pwm_nodes or fan_targets or fs_path or self.paths.fan_mode) else False, None
@@ -723,32 +920,34 @@ class CpuThermalUndervoltMixin:
             ok, _ = PermissionsManager.write_sysfs_value(fs_path, "1" if effective_pct >= 90 else "0", allow_elevation=allow_elevation)
             wrote_any = wrote_any or ok
 
-        # 4. Controle real Lenovo VPC2004:00/fan_mode (LOQ / IdeaPad: 2 = Full Speed ~5600 RPM, 0 = EC Auto)
+        # 4. Controle real Lenovo VPC2004:00/fan_mode (LOQ / IdeaPad: 2 = Full Speed ~5500 RPM, 0 = EC Auto)
         if self.paths.fan_mode and os.path.exists(self.paths.fan_mode):
             ec_mode = "2" if effective_pct >= 75 else "0"
             cur_fm = self._read_file_int(self.paths.fan_mode, default=-1)
-            now = time.time()
-            live_rpm = self._read_file_int(self.paths.fan1_input, default=-1) if self.paths.fan1_input else -1
-            last_pulse = float(getattr(self, "_last_vpc_boost_pulse_ts", 0.0) or 0.0)
-            boost_stale = (cur_fm == 3) and (
-                (now - last_pulse) >= 4.2
-                or (0 <= live_rpm < 3200 and (now - last_pulse) >= 2.0)
-            )
             if ec_mode == "2":
-                if force or cur_fm != 3 or boost_stale:
+                if cur_fm == 3:
+                    # Turbo já está ativo no EC — NUNCA enviar '0'->'2' enquanto cur_fm==3!
+                    self._last_ec_fan_mode = 3
+                    wrote_any = True
+                else:
                     if self._pulse_vpc_fan_boost(allow_elevation=allow_elevation):
                         wrote_any = True
             else:
                 if (force or cur_fm not in (0, 133)) and (allow_elevation or os.access(self.paths.fan_mode, os.W_OK)):
                     ok, _ = PermissionsManager.write_sysfs_value(self.paths.fan_mode, "0", allow_elevation=allow_elevation)
+                    if ok:
+                        self._last_ec_fan_mode = self._read_file_int(self.paths.fan_mode, default=0)
                     wrote_any = wrote_any or ok
 
         self._fan_override_applied_by_app = bool(wrote_any)
         return wrote_any, effective_pct
 
     def get_manual_fan_speed(self) -> Dict[str, Any]:
-        """Retorna o estado da velocidade manual direta e o último PWM aplicado."""
+        """Retorna o estado da velocidade manual direta (incluindo estado real do EC) e o último PWM aplicado."""
         enabled = bool(self.settings.get("manual_fan_enabled", False))
+        if not enabled and self.paths.fan_mode and os.path.exists(self.paths.fan_mode):
+            if self._read_file_int(self.paths.fan_mode, default=-1) == 3:
+                enabled = True
         speed_pct = max(0, min(100, int(self.settings.get("manual_fan_speed_pct", 100) or 100)))
         return {
             "enabled": enabled,
@@ -766,10 +965,13 @@ class CpuThermalUndervoltMixin:
     ) -> Tuple[bool, str]:
         """
         Ativa/desativa a velocidade manual fixa da ventoinha (ex.: 25%..100%) com guardrail térmico
-        e suporte real a EC PWM / fan*_target / VPC2004 fan_mode (~5600 RPM contínuo).
+        e suporte real a EC PWM / fan*_target / VPC2004 fan_mode (~5500 RPM contínuo).
         """
         if not enabled:
-            self.settings.set("manual_fan_enabled", False)
+            self.settings.update_many({
+                "manual_fan_enabled": False,
+                "cooling_preset": "auto",
+            })
             if not bool(self.settings.get("custom_fan_curve_enabled", False)):
                 self._write_fan_speed_pct(None, 40.0, force=True, allow_elevation=allow_elevation)
             return True, "Controle manual desativado. Ventoinha de volta ao automático do EC."
@@ -809,6 +1011,7 @@ class CpuThermalUndervoltMixin:
         enabled: bool,
         cpu_temp_limit: Optional[int] = 94,
         gpu_temp_limit: Optional[int] = 87,
+        allow_elevation: bool = True,
     ) -> Tuple[bool, str]:
         """
         Salva a curva personalizada de ventoinhas e escreve os parâmetros térmicos
@@ -840,7 +1043,9 @@ class CpuThermalUndervoltMixin:
         if enabled and self.paths.platform_profile:
             choices = [c.lower().strip() for c in self.get_platform_profile_choices()]
             if "custom" in choices and self._read_raw_platform_profile() != "custom":
-                ok_c, _ = PermissionsManager.write_sysfs_value(self.paths.platform_profile, "custom")
+                ok_c, _ = PermissionsManager.write_sysfs_value(
+                    self.paths.platform_profile, "custom", allow_elevation=allow_elevation
+                )
                 if ok_c:
                     self._max_power_active = False
                     self._promoted_max_power_from_low = False
@@ -859,7 +1064,7 @@ class CpuThermalUndervoltMixin:
                 pairs.append((g_path, str(gpu_temp_limit)))
 
         if pairs:
-            PermissionsManager.write_multiple_sysfs_values(pairs)
+            PermissionsManager.write_multiple_sysfs_values(pairs, allow_elevation=allow_elevation)
 
         if enabled:
             applied_pwm = self.apply_dynamic_fan_curve_tick(force=True)
@@ -901,12 +1106,12 @@ class CpuThermalUndervoltMixin:
             if safe_val < 75 or not self.paths.fan_mode or not os.path.exists(self.paths.fan_mode):
                 return False
             cur_fm = self._read_file_int(self.paths.fan_mode, default=-1)
-            if cur_fm != 3:
-                return True
+            if cur_fm == 3:
+                return False
+            # Só reativa se o ciclo natural do EC terminou (cur_fm voltou para 0/133 após >= 35s)
             now_t = time.time()
             last_p = float(getattr(self, "_last_vpc_boost_pulse_ts", 0.0) or 0.0)
-            live_r = self._read_file_int(self.paths.fan1_input, default=-1) if self.paths.fan1_input else -1
-            return (now_t - last_p) >= 4.2 or (0 <= live_r < 3200 and (now_t - last_p) >= 2.0)
+            return last_p <= 0.0 or (now_t - last_p) >= 35.0
 
         if max_boost_active:
             if _needs_vpc_reassert(100) or force:
@@ -1023,12 +1228,121 @@ class CpuThermalUndervoltMixin:
         self.settings.set("custom_gpu_temp_limit", gpu_lim)
         return True, f"Alvos térmicos do EC aplicados: CPU {cpu_lim}°C | GPU {gpu_lim}°C (perfil Custom)."
 
+    def get_profile_fan_modes(self) -> Dict[str, str]:
+        """Retorna o modo de ventilação configurado para cada perfil térmico (padrão 'auto' em todos)."""
+        raw = self.settings.get("profile_fan_modes", {})
+        if not isinstance(raw, dict):
+            raw = {}
+        allowed = ("auto", "max", "cool", "curve")
+        out: Dict[str, str] = {}
+        for p in ("low-power", "balanced", "performance", "max-power"):
+            val = str(raw.get(p, "auto") or "auto").lower().strip()
+            if val not in allowed:
+                val = "auto"
+            if val == "curve" and not self.has_continuous_fan_control():
+                val = "auto"
+            out[p] = val
+        return out
+
+    def get_profile_fan_mode(self, profile: str) -> str:
+        """Retorna o modo de ventilação associado a um perfil específico ('auto', 'max', 'cool' ou 'curve')."""
+        norm = self.normalize_profile(profile)
+        return self.get_profile_fan_modes().get(norm, "auto")
+
+    def set_profile_fan_mode(
+        self,
+        profile: str,
+        mode: str,
+        apply_if_active: bool = True,
+        allow_elevation: bool = True,
+    ) -> Tuple[bool, str]:
+        """Define qual modo de ventilação deve ser usado quando o perfil informado estiver ativo."""
+        norm = self.normalize_profile(profile)
+        if norm not in ("low-power", "balanced", "performance", "max-power"):
+            return False, f"Perfil '{profile}' inválido para ventilação por perfil."
+        m = str(mode or "auto").lower().strip()
+        if m not in ("auto", "max", "cool", "curve"):
+            m = "auto"
+        if m == "curve" and not self.has_continuous_fan_control():
+            m = "auto"
+
+        modes = self.get_profile_fan_modes()
+        modes[norm] = m
+        self.settings.set("profile_fan_modes", modes)
+
+        p_title = self.get_profile_info(norm).get("short_title", norm)
+        m_labels = {
+            "auto": "Automático (EC)",
+            "max": "Turbo Máximo (~5500 RPM)",
+            "cool": "Mais Frio",
+            "curve": "Curva Customizada",
+        }
+        if apply_if_active and self.normalize_profile(self.get_platform_profile()) == norm:
+            ok, apply_msg = self.apply_fan_mode_for_profile(norm, allow_elevation=allow_elevation)
+            if not ok:
+                return False, apply_msg
+            return True, f"Ventilação de {p_title} definida para {m_labels.get(m, m)} e aplicada agora."
+        return True, f"Ventilação de {p_title} salva como {m_labels.get(m, m)}."
+
+    def apply_fan_mode_for_profile(
+        self, profile: str, allow_elevation: bool = False
+    ) -> Tuple[bool, str]:
+        """Aplica o modo de ventilação escolhido pelo usuário para o perfil ativo, sem alterar o perfil."""
+        mode = self.get_profile_fan_mode(profile)
+        if mode == "max" and self.features.fan_control:
+            return self.set_manual_fan_speed(True, 100, allow_elevation=allow_elevation)
+        if mode == "curve" and self.has_continuous_fan_control():
+            cur = self.get_custom_fan_curve()
+            return self.set_custom_fan_curve(
+                cur["points"], True, cur["cpu_temp_limit"], cur["gpu_temp_limit"], allow_elevation=allow_elevation
+            )
+        if mode == "cool" and self.has_continuous_fan_control():
+            cool_curve = [[30, 55], [45, 65], [60, 80], [72, 92], [82, 100], [92, 100]]
+            ok, msg = self.set_custom_fan_curve(cool_curve, True, allow_elevation=allow_elevation)
+            if ok:
+                self.settings.set("cooling_preset", "cool")
+            return ok, msg
+
+        # Padrão 'auto': devolve controle automático ao EC sem tocar no platform_profile
+        had_override = bool(
+            self.settings.get("manual_fan_enabled", False)
+            or self.settings.get("custom_fan_curve_enabled", False)
+            or getattr(self, "_fan_override_applied_by_app", False)
+        )
+        ec_turbo_on = bool(
+            self.paths.fan_mode
+            and os.path.exists(self.paths.fan_mode)
+            and self._read_file_int(self.paths.fan_mode, default=0) == 3
+        )
+        self.settings.update_many({
+            "manual_fan_enabled": False,
+            "custom_fan_curve_enabled": False,
+            "cooling_preset": "auto",
+        })
+        if had_override or ec_turbo_on:
+            self._write_fan_speed_pct(None, 40.0, force=True, allow_elevation=allow_elevation)
+        return True, "Ventilação em modo Automático (EC)."
+
     def get_active_cooling_preset(self) -> str:
-        """Retorna o modo de ventilação ativo ('quiet', 'auto', 'cool', 'max', 'manual' ou 'custom')."""
+        """
+        Retorna o modo de ventilação REAL ativo ('auto', 'max', 'cool', 'manual' ou 'custom').
+        Desacoplado do perfil de desempenho: Silencioso, Equilibrado, Desempenho e Max-Power
+        reportam 'auto' (EC Automático) salvo quando Turbo, curva ou alvos térmicos estiverem ativos.
+        """
+        # 1. Verdade direta do hardware (sincronização com mudanças externas via terminal/BIOS)
+        if self.paths.fan_mode and os.path.exists(self.paths.fan_mode):
+            cur_fm = self._read_file_int(self.paths.fan_mode, default=-1)
+            if cur_fm == 3:
+                return "max"
+        fs_path = getattr(self, "_fan_fullspeed_path", None)
+        if fs_path and os.path.exists(fs_path):
+            if self._read_file_int(fs_path, default=0) == 1:
+                return "max"
+
+        # 2. Estado de override ativo no app
         if self.features.fan_control and bool(self.settings.get("manual_fan_enabled", False)):
             pct = int(self.settings.get("manual_fan_speed_pct", 100) or 100)
-            saved = str(self.settings.get("cooling_preset", "") or "")
-            if pct >= 90 and saved == "max":
+            if pct >= 90 or self.has_binary_fan_boost():
                 return "max"
             return "manual"
 
@@ -1036,12 +1350,9 @@ class CpuThermalUndervoltMixin:
             saved = str(self.settings.get("cooling_preset", "custom") or "custom")
             return saved if saved in ("quiet", "auto", "cool", "max", "custom") else "custom"
 
+        # 3. Alvos térmicos WMI mínimos explícitos no perfil custom
         if self.features.platform_profile:
             prof = self.normalize_profile(self.get_platform_profile())
-            if prof == "max-power":
-                return "max"
-            if prof in ("low-power", "quiet"):
-                return "quiet"
             if prof == "custom":
                 if self.features.wmi_cpu_temp or self.features.wmi_gpu_temp:
                     bounds = self.get_wmi_thermal_bounds()
@@ -1050,18 +1361,19 @@ class CpuThermalUndervoltMixin:
                     if (self.features.wmi_cpu_temp and c_cur <= c_lo + 2) or (self.features.wmi_gpu_temp and g_cur <= g_lo + 2):
                         return "cool"
                 return "custom"
-            if prof == "performance":
-                saved = str(self.settings.get("cooling_preset", "") or "")
-                if not self.features.max_power_profile and saved != "cool":
-                    return "max"
-                return "cool"
             return "auto"
 
         saved = str(self.settings.get("cooling_preset", "auto") or "auto")
         return saved if saved in ("quiet", "auto", "cool", "max", "custom", "manual") else "auto"
 
     def apply_cooling_preset(self, preset_id: str, allow_elevation: bool = True) -> Tuple[bool, str]:
-        """Aplica em 1 clique um modo de ventilação real (EC VPC2004, PWM/Target ou WMI)."""
+        """
+        Aplica um modo de ventilação real SEM trocar o perfil de desempenho do usuário.
+        - 'auto': restaura controle inteligente automático do EC no perfil atual.
+        - 'max': ativa Turbo Máximo (~5500 RPM) via EC VPC2004/PWM/fan_fullspeed no perfil atual.
+        - 'cool': aplica curva proativa (PWM contínuo) ou alvos térmicos WMI mínimos.
+        - 'quiet': aplica curva silenciosa (PWM contínuo) ou devolve controle ao EC sem forçar perfil.
+        """
         if not self.has_cooling_controls():
             return False, "Nenhum controle de ventilação suportado foi detectado."
 
@@ -1071,83 +1383,67 @@ class CpuThermalUndervoltMixin:
 
         choices = [c.lower().strip() for c in self.get_platform_profile_choices()] if self.features.platform_profile else []
 
+        if pid == "auto":
+            self.settings.update_many({
+                "manual_fan_enabled": False,
+                "custom_fan_curve_enabled": False,
+                "cooling_preset": "auto",
+            })
+            ok_w, _ = self._write_fan_speed_pct(None, 40.0, force=True, allow_elevation=allow_elevation)
+            if not ok_w:
+                return False, "Sem permissão para restaurar o controle automático da ventoinha (repare as regras UDEV)."
+            return True, "Ventoinhas em modo Automático (EC) — perfil de desempenho mantido."
+
+        if pid == "max":
+            self.settings.set("custom_fan_curve_enabled", False)
+            if self.features.fan_control:
+                ok, msg = self.set_manual_fan_speed(True, 100, allow_elevation=allow_elevation)
+                if ok:
+                    self.settings.set("cooling_preset", "max")
+                    msg = "Turbo Máximo ativo (~5500 RPM no EC) — perfil de desempenho mantido."
+                return ok, msg
+            if self.features.platform_profile and self.features.max_power_profile:
+                ok, msg = self.set_platform_profile(
+                    "max-power", allow_elevation=allow_elevation, preserve_fan_override=True
+                )
+                if ok:
+                    self.settings.set("cooling_preset", "max")
+                return ok, msg
+            return False, "Turbo Máximo indisponível neste dispositivo."
+
         if pid == "quiet":
             self.settings.set("manual_fan_enabled", False)
-            if self.features.fan_control and not self.features.platform_profile:
+            if self.has_continuous_fan_control():
                 pts = self.get_fan_curve_presets()["silent"]
-                ok, msg = self.set_custom_fan_curve(pts, True)
+                ok, msg = self.set_custom_fan_curve(pts, True, allow_elevation=allow_elevation)
             else:
-                if self.features.fan_control and bool(self.settings.get("custom_fan_curve_enabled", False)):
-                    self.set_custom_fan_curve(self.get_custom_fan_curve()["points"], False)
-                self._write_fan_speed_pct(None, 40.0, force=True, allow_elevation=False)
-                ok, msg = self.set_platform_profile("low-power", allow_elevation=allow_elevation)
-                if ok:
-                    msg = "Ventoinhas em modo Silencioso (perfil EC Silencioso / 0 RPM em uso leve)."
+                self.settings.set("custom_fan_curve_enabled", False)
+                ok, _ = self._write_fan_speed_pct(None, 40.0, force=True, allow_elevation=allow_elevation)
+                msg = "Ventoinhas em modo Automático silencioso do EC (perfil mantido)."
             if ok:
-                self.settings.set("cooling_preset", "quiet")
+                self.settings.set("cooling_preset", "quiet" if self.has_continuous_fan_control() else "auto")
             return ok, msg
 
-        if pid == "auto":
-            self.settings.set("manual_fan_enabled", False)
-            if self.features.fan_control and bool(self.settings.get("custom_fan_curve_enabled", False)):
-                self.set_custom_fan_curve(self.get_custom_fan_curve()["points"], False)
-            self._write_fan_speed_pct(None, 40.0, force=True, allow_elevation=False)
-            if self.features.platform_profile:
-                ok, msg = self.set_platform_profile("balanced", allow_elevation=allow_elevation)
-                if ok:
-                    msg = "Ventoinhas em modo Automático (controle inteligente padrão do EC)."
-            else:
-                ok, msg = True, "Controle automático original das ventoinhas restaurado."
+        # pid == "cool"
+        self.settings.update_many({"manual_fan_enabled": False, "custom_fan_curve_enabled": False})
+        self._write_fan_speed_pct(None, 40.0, force=True, allow_elevation=False)
+        has_wmi_targets = bool(self.features.wmi_cpu_temp or self.features.wmi_gpu_temp)
+        cool_curve = [[30, 55], [45, 65], [60, 80], [72, 92], [82, 100], [92, 100]]
+        if self.has_continuous_fan_control():
+            ok, msg = self.set_custom_fan_curve(cool_curve, True, allow_elevation=allow_elevation)
             if ok:
-                self.settings.set("cooling_preset", "auto")
-            return ok, msg
-
-        if pid == "cool":
-            self.settings.update_many({"manual_fan_enabled": False, "custom_fan_curve_enabled": False})
-            self._write_fan_speed_pct(None, 40.0, force=True, allow_elevation=False)
-            has_wmi_targets = bool(self.features.wmi_cpu_temp or self.features.wmi_gpu_temp)
-            cool_curve = [[30, 55], [45, 65], [60, 80], [72, 92], [82, 100], [92, 100]]
-            if has_wmi_targets and (not self.features.platform_profile or "custom" in choices):
-                bounds = self.get_wmi_thermal_bounds()
-                c_lo, _, _ = bounds["cpu_temp"]
-                g_lo, _, _ = bounds["gpu_temp"]
-                ok, msg = self.apply_wmi_thermal_targets(c_lo, g_lo, allow_elevation=allow_elevation)
-                if ok:
-                    if self.has_continuous_fan_control():
-                        self.set_custom_fan_curve(cool_curve, True, c_lo, g_lo)
-                        msg = f"Modo Mais Frio ativo: EC adiantado (CPU {c_lo}°C / GPU {g_lo}°C + curva proativa)."
-                    else:
-                        msg = f"Modo Mais Frio ativo: EC adiantado para acelerar mais cedo (Alvos CPU {c_lo}°C / GPU {g_lo}°C)."
-            elif self.has_continuous_fan_control():
-                ok, msg = self.set_custom_fan_curve(cool_curve, True)
-            else:
-                ok, msg = self.set_platform_profile("performance", allow_elevation=allow_elevation)
-                if ok:
-                    msg = "Modo Mais Frio ativo: curva térmica de Desempenho aplicada no EC."
+                msg = "Modo Mais Frio ativo: curva de ventoinha proativa aplicada (perfil mantido)."
+        elif has_wmi_targets and (not self.features.platform_profile or "custom" in choices):
+            bounds = self.get_wmi_thermal_bounds()
+            c_lo, _, _ = bounds["cpu_temp"]
+            g_lo, _, _ = bounds["gpu_temp"]
+            ok, msg = self.apply_wmi_thermal_targets(c_lo, g_lo, allow_elevation=allow_elevation)
             if ok:
-                self.settings.set("cooling_preset", "cool")
-            return ok, msg
-
-        # pid == "max"
-        target_prof = "max-power" if self.features.max_power_profile else "performance"
-        self.settings.set("custom_fan_curve_enabled", False)
-        if self.features.platform_profile:
-            ok, msg = self.set_platform_profile(
-                target_prof, allow_elevation=allow_elevation, preserve_fan_override=True
-            )
-            if ok and self.features.fan_control:
-                ok_f, _ = self.set_manual_fan_speed(True, 100, allow_elevation=allow_elevation)
-                if ok_f:
-                    msg = f"Turbo Máximo ativo ({target_prof.upper()} + rotação máxima contínua ~5600 RPM)."
-                else:
-                    self.settings.set("manual_fan_enabled", False)
-                    msg = f"Turbo Máximo ativo ({target_prof.upper()})."
-        elif self.features.fan_control:
-            ok, msg = self.set_manual_fan_speed(True, 100, allow_elevation=allow_elevation)
+                msg = f"Modo Mais Frio (Alvos WMI) ativo: CPU {c_lo}°C / GPU {g_lo}°C (requer perfil Custom no firmware)."
         else:
-            ok, msg = False, "Turbo Máximo indisponível neste dispositivo."
+            ok, msg = False, "Curva proativa e alvos térmicos WMI indisponíveis neste hardware."
         if ok:
-            self.settings.set("cooling_preset", "max")
+            self.settings.set("cooling_preset", "cool")
         return ok, msg
 
     # =========================================================================
@@ -1251,6 +1547,7 @@ class CpuThermalUndervoltMixin:
         core_mv: int,
         cache_mv: int,
         gpu_ac_offset_w: Optional[int] = None,
+        allow_elevation: bool = True,
     ) -> Tuple[bool, str]:
         """
         Aplica offsets negativos seguros de tensão (Core e Cache: -150 mV a 0 mV)
@@ -1268,6 +1565,7 @@ class CpuThermalUndervoltMixin:
             or prev_cache != 0
             or getattr(self, "_undervolt_active_in_hw", False)
         )
+        explicit_gpu_ac_offset = gpu_ac_offset_w is not None
         if gpu_ac_offset_w is not None:
             gpu_ac_offset_w = max(10, min(30, int(gpu_ac_offset_w)))
         else:
@@ -1284,15 +1582,27 @@ class CpuThermalUndervoltMixin:
         applied_details = []
 
         # 2. Aplicar Lenovo WMI gpu_nv_ac_offset se disponível
+        wmi_requested = False
+        wmi_ok = True
+        wmi_msg = ""
         if self.paths.lenovo_wmi_attr_dir:
             ac_off_path = os.path.join(self.paths.lenovo_wmi_attr_dir, "gpu_nv_ac_offset", "current_value")
             if os.path.exists(ac_off_path):
                 cur_ac_off = (self._read_file_text(ac_off_path) or "").strip()
                 if cur_ac_off != str(gpu_ac_offset_w):
-                    self._ensure_custom_profile_for_wmi(ac_off_path, allow_elevation=False)
-                ok_wmi, _ = PermissionsManager.write_sysfs_value(ac_off_path, str(gpu_ac_offset_w), allow_elevation=False)
-                if ok_wmi:
-                    applied_details.append(f"WMI AC Offset: +{gpu_ac_offset_w}W")
+                    wmi_requested = explicit_gpu_ac_offset
+                    wmi_elev = bool(allow_elevation and explicit_gpu_ac_offset)
+                    self._ensure_custom_profile_for_wmi(ac_off_path, allow_elevation=wmi_elev)
+                    ok_wmi, wmi_msg = PermissionsManager.write_sysfs_value(
+                        ac_off_path, str(gpu_ac_offset_w), allow_elevation=wmi_elev
+                    )
+                    wmi_ok = ok_wmi
+                    if ok_wmi:
+                        applied_details.append(f"WMI AC Offset: +{gpu_ac_offset_w}W")
+                        self.settings.set("gpu_ac_offset_w", gpu_ac_offset_w)
+                    elif wmi_requested:
+                        applied_details.append(f"WMI AC Offset falhou ({wmi_msg or 'sem permissão'})")
+                else:
                     self.settings.set("gpu_ac_offset_w", gpu_ac_offset_w)
         else:
             self.settings.set("gpu_ac_offset_w", gpu_ac_offset_w)
@@ -1333,7 +1643,7 @@ class CpuThermalUndervoltMixin:
                     applied_details.append(f"MSR Exception ({e})")
 
             # Fallback para Intel via wrmsr, escrita direta MSR via pkexec + modprobe msr, ou intel-undervolt com atualização real do conf
-            if not msr_written and needs_hw_write:
+            if not msr_written and needs_hw_write and not direct_msr_attempted:
                 if shutil.which("wrmsr") and shutil.which("pkexec"):
                     try:
                         cmd = f"modprobe msr 2>/dev/null || true; wrmsr -a 0x150 {msr_core_hex} && wrmsr -a 0x150 {msr_cache_hex}"
@@ -1345,7 +1655,7 @@ class CpuThermalUndervoltMixin:
                             applied_details.append("MSR 0x150 bloqueado (OC Lock ativo na BIOS)")
                     except Exception:
                         pass
-                elif not direct_msr_attempted and shutil.which("pkexec"):
+                elif shutil.which("pkexec"):
                     py_script = (
                         "import glob, os, struct, subprocess, sys\n"
                         "vc, vca = int(sys.argv[1]), int(sys.argv[2])\n"
@@ -1454,6 +1764,12 @@ class CpuThermalUndervoltMixin:
                 f"Não foi possível restaurar 0 mV no hardware: {', '.join(applied_details) if applied_details else 'Sem permissão root/Polkit'}."
             )
             return False, summary
+
+        if wmi_requested and not wmi_ok and not undervolt_requested and not needs_hw_write:
+            return (
+                False,
+                f"Não foi possível alterar o GPU/AC Offset WMI: {wmi_msg or 'Sem permissão ou perfil Custom indisponível'}.",
+            )
 
         # Sucesso
         self._undervolt_active_in_hw = bool(msr_written and undervolt_requested)

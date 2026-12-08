@@ -9,38 +9,41 @@ try:
     from PyQt6 import QtCore, QtGui, QtWidgets
     from PyQt6.QtCore import (
         Qt, QTimer, pyqtSignal as Signal, pyqtSlot as Slot,
-        QSize, QPoint, QPointF, QObject, QVariantAnimation, QRectF, QThread
+        QSize, QPoint, QPointF, QObject, QVariantAnimation, QRectF, QThread, QEvent, QUrl
     )
     from PyQt6.QtGui import (
         QColor, QFont, QPainter, QPainterPath, QPolygonF, QBrush, QPen,
         QLinearGradient, QConicalGradient, QIcon, QAction, QPixmap,
-        QShortcut, QKeySequence, QCursor, QGuiApplication
+        QShortcut, QKeySequence, QCursor, QGuiApplication, QDesktopServices
     )
     from PyQt6.QtWidgets import (
         QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
         QGridLayout, QLabel, QPushButton, QFrame, QScrollArea,
         QProgressBar, QStackedWidget, QMessageBox, QGraphicsDropShadowEffect,
         QSizePolicy, QSystemTrayIcon, QMenu, QGraphicsOpacityEffect,
-        QSlider, QComboBox, QLineEdit, QDialog, QFileDialog, QColorDialog
+        QSlider, QComboBox, QLineEdit, QDialog, QFileDialog, QColorDialog, QPlainTextEdit,
+        QListWidget, QListWidgetItem
     )
     QT_LIB = "PyQt6"
 except ImportError:
     try:
+        from PySide6 import QtCore, QtGui, QtWidgets
         from PySide6.QtCore import (
             Qt, QTimer, Signal, Slot,
-            QSize, QPoint, QPointF, QObject, QVariantAnimation, QRectF, QThread
+            QSize, QPoint, QPointF, QObject, QVariantAnimation, QRectF, QThread, QEvent, QUrl
         )
         from PySide6.QtGui import (
             QColor, QFont, QPainter, QPainterPath, QPolygonF, QBrush, QPen,
             QLinearGradient, QConicalGradient, QIcon, QAction, QPixmap,
-            QShortcut, QKeySequence, QCursor, QGuiApplication
+            QShortcut, QKeySequence, QCursor, QGuiApplication, QDesktopServices
         )
         from PySide6.QtWidgets import (
             QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
             QGridLayout, QLabel, QPushButton, QFrame, QScrollArea,
             QProgressBar, QStackedWidget, QMessageBox, QGraphicsDropShadowEffect,
             QSizePolicy, QSystemTrayIcon, QMenu, QGraphicsOpacityEffect,
-            QSlider, QComboBox, QLineEdit, QDialog, QFileDialog, QColorDialog
+            QSlider, QComboBox, QLineEdit, QDialog, QFileDialog, QColorDialog, QPlainTextEdit,
+            QListWidget, QListWidgetItem
         )
         QT_LIB = "PySide6"
     except ImportError:

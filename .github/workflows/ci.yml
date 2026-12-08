@@ -37,5 +37,5 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          python3 -m py_compile main.py ui_main.py setup.py core/backend.py
+          python3 -m compileall -q main.py ui_main.py setup.py core ui
           python3 -m unittest discover -s tests -v

@@ -94,6 +94,81 @@ class GpuDisplayTab(QWidget):
         self.gpu_basic_summary_lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 11px;")
         gpu_layout.addWidget(self.gpu_basic_summary_lbl)
 
+        # Controle claro de despertar / repouso econômico (Optimus D3cold) para GPUs NVIDIA
+        self.gpu_power_ctrl_box = QFrame()
+        self.gpu_power_ctrl_box.setProperty("class", "subBox")
+        gpc_row = QHBoxLayout(self.gpu_power_ctrl_box)
+        gpc_row.setContentsMargins(14, 9, 14, 9)
+        gpc_row.setSpacing(10)
+
+        gpc_v = QVBoxLayout()
+        gpc_v.setSpacing(2)
+        gpc_t = QLabel("Energia da Placa Dedicada (Optimus / D3cold)")
+        gpc_t.setFont(QFont(ThemeTokens.FONT_NAME, 10, QFont.Weight.DemiBold))
+        gpc_t.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100}; border: none;")
+        gpc_v.addWidget(gpc_t)
+
+        self.lbl_gpu_power_ctrl_desc = QLabel(
+            "No modo automático a GPU descansa quando ociosa (0W) e liga sozinha ao abrir jogos."
+        )
+        self.lbl_gpu_power_ctrl_desc.setWordWrap(True)
+        self.lbl_gpu_power_ctrl_desc.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 10px; border: none;")
+        gpc_v.addWidget(self.lbl_gpu_power_ctrl_desc)
+        gpc_row.addLayout(gpc_v, stretch=1)
+
+        self.btn_wake_gpu = QPushButton("Acordar GPU Agora")
+        self.btn_wake_gpu.setProperty("class", "secondaryButton")
+        self.btn_wake_gpu.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_wake_gpu.setFixedHeight(28)
+        self.btn_wake_gpu.clicked.connect(self._on_wake_gpu_clicked)
+        gpc_row.addWidget(self.btn_wake_gpu)
+
+        self.sw_gpu_keep_awake = ToggleSwitch()
+        self.sw_gpu_keep_awake.setToolTip("Ative para manter a GPU sempre acordada (PCIe 'on') ou deixe desligado para economia automática.")
+        self.sw_gpu_keep_awake.toggled.connect(self._on_gpu_keep_awake_toggled)
+        gpc_row.addWidget(self.sw_gpu_keep_awake)
+
+        self.gpu_power_ctrl_box.setVisible(bool(self.backend.paths.nvidia_pci_power_control))
+        gpu_layout.addWidget(self.gpu_power_ctrl_box)
+
+        # Controle NVIDIA Power Limit (W) & Clock Cap (MHz) no Modo Avançado
+        self.nv_limit_box = QFrame()
+        self.nv_limit_box.setProperty("class", "subBox")
+        nvl_v = QVBoxLayout(self.nv_limit_box)
+        nvl_v.setContentsMargins(14, 10, 14, 10)
+        nvl_v.setSpacing(8)
+        nvl_top = QHBoxLayout()
+        nvl_top.setSpacing(10)
+        self.lbl_nv_power_limit = QLabel("Power Limit NVIDIA: -- W")
+        self.lbl_nv_power_limit.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100}; font-size: 11px;")
+        nvl_top.addWidget(self.lbl_nv_power_limit)
+        self.slider_nv_pl = QSlider(Qt.Orientation.Horizontal)
+        self.slider_nv_pl.setRange(35, 140)
+        self.slider_nv_pl.setValue(80)
+        self.slider_nv_pl.valueChanged.connect(lambda v: self.lbl_nv_power_limit.setText(f"Power Limit NVIDIA: {v} W"))
+        nvl_top.addWidget(self.slider_nv_pl, stretch=1)
+        nvl_v.addLayout(nvl_top)
+
+        nvl_bot = QHBoxLayout()
+        nvl_bot.setSpacing(10)
+        clk_lbl = QLabel("Clock Máx GPU:")
+        clk_lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 11px;")
+        nvl_bot.addWidget(clk_lbl)
+        self.combo_nv_clock_cap = QComboBox()
+        self.combo_nv_clock_cap.setFixedHeight(28)
+        for cap_v, cap_txt in [(0, "Automático (Sem trava)"), (1350, "1350 MHz (Frio)"), (1650, "1650 MHz (Equilibrado)"), (1950, "1950 MHz (Alto)"), (2250, "2250 MHz (Máximo)")]:
+            self.combo_nv_clock_cap.addItem(cap_txt, cap_v)
+        nvl_bot.addWidget(self.combo_nv_clock_cap, stretch=1)
+        self.btn_apply_nv_limit = QPushButton("Aplicar")
+        self.btn_apply_nv_limit.setProperty("class", "secondaryButton")
+        self.btn_apply_nv_limit.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_apply_nv_limit.setFixedHeight(28)
+        self.btn_apply_nv_limit.clicked.connect(self._on_apply_nv_limit_clicked)
+        nvl_bot.addWidget(self.btn_apply_nv_limit)
+        nvl_v.addLayout(nvl_bot)
+        self.nv_limit_box.setVisible(False)
+        gpu_layout.addWidget(self.nv_limit_box)
+
         self.gpu_stats_widget = QWidget()
         gpu_grid = QGridLayout(self.gpu_stats_widget)
         gpu_grid.setContentsMargins(0, 0, 0, 0)
@@ -162,6 +237,13 @@ class GpuDisplayTab(QWidget):
         self.btn_cp_max.setFixedHeight(30)
         self.btn_cp_max.clicked.connect(lambda _c=False: self._on_custom_power_preset("max_gpu"))
         cp_q_row.addWidget(self.btn_cp_max)
+
+        self.btn_cp_reset = QPushButton("Restaurar Padrão")
+        self.btn_cp_reset.setProperty("class", "secondaryButton")
+        self.btn_cp_reset.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_cp_reset.setFixedHeight(30)
+        self.btn_cp_reset.clicked.connect(self._on_reset_wmi_defaults)
+        cp_q_row.addWidget(self.btn_cp_reset)
         cp_layout.addWidget(cp_quick_box)
 
         self.custom_power_adv_box = QFrame()
@@ -341,17 +423,22 @@ class GpuDisplayTab(QWidget):
 
         self.ref_auto_box = QFrame()
         self.ref_auto_box.setProperty("class", "subBox")
-        ref_auto_row = QHBoxLayout(self.ref_auto_box)
-        ref_auto_row.setContentsMargins(14, 10, 14, 10)
+        ref_auto_v = QVBoxLayout(self.ref_auto_box)
+        ref_auto_v.setContentsMargins(14, 10, 14, 10)
+        ref_auto_v.setSpacing(8)
 
+        ref_auto_row = QHBoxLayout()
         ra_info = QVBoxLayout()
-        ra_lbl = QLabel("Alternância Automática (Tomada AC vs Bateria)")
+        ra_lbl = QLabel("Trocar Hz Automaticamente (Tomada vs Bateria)")
         ra_lbl.setWordWrap(True)
         ra_lbl.setFont(QFont(ThemeTokens.FONT_NAME, 10, QFont.Weight.DemiBold))
         ra_lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100}; border: none;")
         ra_info.addWidget(ra_lbl)
 
-        self.ra_desc = QLabel("Reduz para a menor taxa na bateria e restaura taxa máxima no AC.")
+        self.ra_desc = QLabel(
+            "Desativado por padrão para evitar que a tela apague rapidamente ao tirar/colocar o carregador. "
+            "Se ativar, aguarda 2,5s de segurança antes de mudar."
+        )
         self.ra_desc.setWordWrap(True)
         self.ra_desc.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 10px; border: none;")
         ra_info.addWidget(self.ra_desc)
@@ -361,6 +448,33 @@ class GpuDisplayTab(QWidget):
         self.ref_auto_switch.setChecked(self.backend.get_auto_refresh_rate_transition())
         self.ref_auto_switch.toggled.connect(self._on_ref_auto_toggled)
         ref_auto_row.addWidget(self.ref_auto_switch)
+        ref_auto_v.addLayout(ref_auto_row)
+
+        # Seletores explícitos de taxa na Tomada e na Bateria (visíveis quando auto-switch está ON)
+        self.ref_targets_row = QWidget()
+        rt_l = QHBoxLayout(self.ref_targets_row)
+        rt_l.setContentsMargins(0, 2, 0, 0)
+        rt_l.setSpacing(12)
+
+        lbl_ac_hz = QLabel("Na tomada:")
+        lbl_ac_hz.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 10px;")
+        rt_l.addWidget(lbl_ac_hz)
+        self.combo_ref_ac = QComboBox()
+        self.combo_ref_ac.setFixedHeight(26)
+        self.combo_ref_ac.currentIndexChanged.connect(self._on_ref_target_changed)
+        rt_l.addWidget(self.combo_ref_ac, stretch=1)
+
+        lbl_bat_hz = QLabel("Na bateria:")
+        lbl_bat_hz.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 10px;")
+        rt_l.addWidget(lbl_bat_hz)
+        self.combo_ref_bat = QComboBox()
+        self.combo_ref_bat.setFixedHeight(26)
+        self.combo_ref_bat.currentIndexChanged.connect(self._on_ref_target_changed)
+        rt_l.addWidget(self.combo_ref_bat, stretch=1)
+
+        self.ref_targets_row.setVisible(self.backend.get_auto_refresh_rate_transition())
+        ref_auto_v.addWidget(self.ref_targets_row)
+
         self.ref_auto_box.setVisible(feat.battery)
         ref_layout.addWidget(self.ref_auto_box)
 
@@ -604,13 +718,13 @@ class GpuDisplayTab(QWidget):
         """Retorna True se ao menos um bloco de GPU, Custom Power, MUX, Hz, Dock ou BIOS/Overdrive estiver ativo."""
         return self._has_base_supported_feature()
 
-    def refresh_all(self):
+    def refresh_all(self, preserve_pending: bool = False):
         self.refresh_gpu_state()
-        self.refresh_custom_power_state()
+        self.refresh_custom_power_state(preserve_pending=preserve_pending)
         self.refresh_mux_state()
         self.refresh_display_state()
         self.refresh_dock_state()
-        self.refresh_bios_state()
+        self.refresh_bios_state(preserve_pending=preserve_pending)
 
     def refresh_gpu_state(self):
         gpu = self.backend.get_gpu_metrics()
@@ -633,17 +747,65 @@ class GpuDisplayTab(QWidget):
             self.lbl_gpu_util.setText(f"{gpu.utilization_percent}%")
             self.lbl_gpu_pstate.setText(f"Ativa • {gpu.pstate}")
         else:
-            self.gpu_state_badge.setText("D3COLD (SUSPENSA)")
+            self.gpu_state_badge.setText("REPOUSO ECONÔMICO (D3COLD)")
             self.gpu_state_badge.setColor(ThemeTokens.BG_CARD_HOVER, ThemeTokens.ACCENT_STEEL)
             self.gpu_basic_summary_lbl.setText(
-                "Placa dedicada em repouso econômico (D3cold) • 0 W consumidos da bateria."
+                "Placa dedicada em repouso econômico (0 W consumidos) — ela acorda automaticamente ao abrir jogos ou apps 3D."
             )
-            self.lbl_gpu_clock.setText("0 MHz (D3cold)")
-            self.lbl_gpu_temp.setText("Repouso")
+            self.lbl_gpu_clock.setText("Em repouso (0 MHz)")
+            self.lbl_gpu_temp.setText("Em repouso")
             self.lbl_gpu_power.setText("0.0 W")
-            self.lbl_gpu_vram.setText("Desligada")
+            self.lbl_gpu_vram.setText("Em repouso (ativa em jogos)")
             self.lbl_gpu_util.setText("0%")
-            self.lbl_gpu_pstate.setText("Runtime Suspended (D3cold)")
+            self.lbl_gpu_pstate.setText("Repouso Optimus (D3cold)")
+
+        if hasattr(self, "gpu_power_ctrl_box"):
+            has_pci = bool(self.backend.paths.nvidia_pci_power_control and os.path.exists(self.backend.paths.nvidia_pci_power_control))
+            self.gpu_power_ctrl_box.setVisible(has_pci)
+            if has_pci:
+                cur_ctrl = (self.backend._read_file_text(self.backend.paths.nvidia_pci_power_control) or "auto").strip().lower()
+                is_always_on = (cur_ctrl == "on")
+                self.sw_gpu_keep_awake.blockSignals(True)
+                self.sw_gpu_keep_awake.setChecked(is_always_on)
+                self.sw_gpu_keep_awake.blockSignals(False)
+                self.btn_wake_gpu.setVisible(not gpu.available)
+                if is_always_on:
+                    self.lbl_gpu_power_ctrl_desc.setText("Modo 'Sempre Ativa' (PCIe on): a GPU não entra em suspensão D3cold.")
+                else:
+                    self.lbl_gpu_power_ctrl_desc.setText("Modo 'Automático' (Optimus): a GPU descansa quando ociosa (0W) e acorda ao abrir jogos.")
+
+    def _on_apply_nv_limit_clicked(self):
+        pw = self.slider_nv_pl.value()
+        cap = int(self.combo_nv_clock_cap.currentData() or 0)
+        ok, msg = self.backend.set_nvidia_power_and_clock(pw, cap)
+        if not ok:
+            QMessageBox.warning(self, "Limite GPU NVIDIA", msg)
+            return
+        self.custom_power_applied.emit(msg)
+        self.refresh_gpu_state()
+
+    def _on_wake_gpu_clicked(self):
+        ok, msg = self.backend.wake_nvidia_gpu(keep_awake=False, restore_control="auto")
+        self.refresh_gpu_state()
+        if not ok:
+            QMessageBox.warning(self, "Acordar GPU NVIDIA", msg)
+
+    def _on_gpu_keep_awake_toggled(self, keep_on: bool):
+        ok, msg = self.backend.set_nvidia_pci_power_control("on" if keep_on else "auto")
+        if not ok:
+            self.sw_gpu_keep_awake.blockSignals(True)
+            self.sw_gpu_keep_awake.setChecked(not keep_on)
+            self.sw_gpu_keep_awake.blockSignals(False)
+            QMessageBox.warning(self, "Energia da GPU NVIDIA", msg)
+        self.refresh_gpu_state()
+
+    def _on_reset_wmi_defaults(self):
+        ok, msg = self.backend.fix_diagnostic_issue("fix_wmi_defaults")
+        self.refresh_custom_power_state()
+        if ok:
+            self.custom_power_applied.emit(msg)
+        else:
+            QMessageBox.warning(self, "Restaurar Padrão WMI", msg)
 
     def _on_mux_mode_selected(self, mode: str):
         ok, msg, req_reboot = self.backend.set_gpu_mux_mode(mode)
@@ -695,12 +857,20 @@ class GpuDisplayTab(QWidget):
 
     def _on_ref_auto_toggled(self, checked: bool):
         self.backend.set_auto_refresh_rate_transition(checked)
+        if hasattr(self, "ref_targets_row"):
+            self.ref_targets_row.setVisible(bool(checked))
+
+    def _on_ref_target_changed(self, _idx: int = 0):
+        if hasattr(self, "combo_ref_ac") and self.combo_ref_ac.currentData() is not None:
+            self.backend.set_refresh_rate_ac_target(int(self.combo_ref_ac.currentData()))
+        if hasattr(self, "combo_ref_bat") and self.combo_ref_bat.currentData() is not None:
+            self.backend.set_refresh_rate_battery_target(int(self.combo_ref_bat.currentData()))
 
     def refresh_display_state(self):
         info = self.backend.get_display_refresh_info()
         can_switch = bool(
             info.available
-            and info.backend_name in ("kscreen-doctor", "wlr-randr", "xrandr")
+            and info.backend_name in ("kscreen-doctor", "gnome-mutter", "wlr-randr", "xrandr")
             and len(info.available_rates) > 1
         )
         self.ref_card.setVisible(can_switch)
@@ -709,11 +879,38 @@ class GpuDisplayTab(QWidget):
 
         self.ref_rate_badge.setText(f"{info.current_hz} Hz")
         self.ref_display_name_lbl.setText(f"{info.display_name} • {info.resolution}")
-        self.ref_auto_box.setVisible(self.backend.features.battery)
-        min_hz, max_hz = min(info.available_rates), max(info.available_rates)
+        min_hz = self.backend._get_safe_low_refresh_rate(info)
+        max_hz = max(info.available_rates)
+        self.ref_auto_box.setVisible(bool(self.backend.features.battery and min_hz < max_hz))
         self.ra_desc.setText(
-            f"Reduz para {min_hz} Hz na bateria para economizar energia e restaura {max_hz} Hz no AC."
+            f"Opcional (aguarda 2,5s após tirar/colocar o carregador): trocar Hz faz o painel piscar rapidamente por ~1-2s."
         )
+        if hasattr(self, "combo_ref_ac") and hasattr(self, "combo_ref_bat"):
+            rates_sig = tuple(sorted(info.available_rates))
+            if getattr(self, "_last_ref_combo_rates", None) != rates_sig:
+                self._last_ref_combo_rates = rates_sig
+                for cb, auto_lbl in (
+                    (self.combo_ref_ac, f"Automático ({max_hz} Hz)"),
+                    (self.combo_ref_bat, f"Automático ({min_hz} Hz)"),
+                ):
+                    cb.blockSignals(True)
+                    cb.clear()
+                    cb.addItem(auto_lbl, 0)
+                    cb.addItem("Não alterar", -1)
+                    for r in sorted(info.available_rates, reverse=True):
+                        cb.addItem(f"{r} Hz", int(r))
+                    cb.blockSignals(False)
+            if not self.combo_ref_ac.view().isVisible():
+                ac_idx = self.combo_ref_ac.findData(self.backend.get_refresh_rate_ac_target())
+                self.combo_ref_ac.blockSignals(True)
+                self.combo_ref_ac.setCurrentIndex(ac_idx if ac_idx >= 0 else 0)
+                self.combo_ref_ac.blockSignals(False)
+            if not self.combo_ref_bat.view().isVisible():
+                bat_idx = self.combo_ref_bat.findData(self.backend.get_refresh_rate_battery_target())
+                self.combo_ref_bat.blockSignals(True)
+                self.combo_ref_bat.setCurrentIndex(bat_idx if bat_idx >= 0 else 0)
+                self.combo_ref_bat.blockSignals(False)
+            self.ref_targets_row.setVisible(bool(info.auto_switch_ac))
 
         existing_rates = set(self.refresh_rate_buttons.keys())
         current_rates = set(info.available_rates)
@@ -798,6 +995,17 @@ class GpuDisplayTab(QWidget):
         self._advanced_mode = bool(advanced)
         if hasattr(self, "gpu_stats_widget"):
             self.gpu_stats_widget.setVisible(bool(self._advanced_mode))
+        if hasattr(self, "nv_limit_box"):
+            nv_lim = self.backend.get_nvidia_power_limits() if (self._advanced_mode and self.backend.features.gpu_power_limit) else {"supported": False}
+            show_nvl = bool(self._advanced_mode and nv_lim.get("supported") and nv_lim.get("awake"))
+            self.nv_limit_box.setVisible(show_nvl)
+            if show_nvl:
+                self.slider_nv_pl.setRange(int(nv_lim["min_w"]), int(nv_lim["max_w"]))
+                if not self.slider_nv_pl.isSliderDown() and nv_lim["current_w"] > 0:
+                    self.slider_nv_pl.setValue(int(nv_lim["current_w"]))
+                ci = self.combo_nv_clock_cap.findData(int(nv_lim.get("clock_cap_mhz", 0)))
+                if ci >= 0:
+                    self.combo_nv_clock_cap.setCurrentIndex(ci)
         if hasattr(self, "gpu_basic_summary_lbl"):
             self.gpu_basic_summary_lbl.setVisible(not self._advanced_mode)
         self.refresh_custom_power_state()
@@ -808,7 +1016,7 @@ class GpuDisplayTab(QWidget):
         if hasattr(self, "basic_hint_card"):
             self.basic_hint_card.setVisible(bool((not self._advanced_mode) and self._has_base_supported_feature()))
 
-    def refresh_custom_power_state(self):
+    def refresh_custom_power_state(self, preserve_pending: bool = False):
         """Atualiza o painel dedicado do Modo Custom Lenovo (cTGP GPU + Dynamic Boost + PPT)."""
         if not hasattr(self, "custom_power_card"):
             return
@@ -824,6 +1032,8 @@ class GpuDisplayTab(QWidget):
             self.custom_power_badge.setText(f"cTGP {ctgp['current']}W + {ppab['current']}W")
         elif ctgp:
             self.custom_power_badge.setText(f"cTGP {ctgp['current']}W")
+        elif all(c.get("inactive_zero") for c in ctrls):
+            self.custom_power_badge.setText("PADRÃO (INATIVO)")
         else:
             self.custom_power_badge.setText(f"{len(ctrls)} CONTROLES")
 
@@ -831,12 +1041,16 @@ class GpuDisplayTab(QWidget):
         if not self._advanced_mode:
             return
 
+        if not hasattr(self, "_last_cp_hw_vals"):
+            self._last_cp_hw_vals = {}
+
         if set(self.custom_power_sliders.keys()) != {c["attr_id"] for c in ctrls}:
             while self.cp_sliders_layout.count():
                 item = self.cp_sliders_layout.takeAt(0)
                 if item.widget():
                     item.widget().deleteLater()
             self.custom_power_sliders.clear()
+            self._last_cp_hw_vals.clear()
 
             for c in ctrls:
                 row_w = QWidget()
@@ -848,8 +1062,10 @@ class GpuDisplayTab(QWidget):
                 rl.addWidget(lbl)
                 sl = QSlider(Qt.Orientation.Horizontal)
                 sl.setRange(int(c["min"]), int(c["max"]))
-                sl.setValue(max(int(c["min"]), min(int(c["max"]), int(c["current"]))))
-                val_lbl = QLabel(f"{c['current']} {c['unit']}")
+                raw_disp = int(c["default"]) if c.get("inactive_zero") else int(c["current"])
+                cur_int = max(int(c["min"]), min(int(c["max"]), raw_disp))
+                sl.setValue(cur_int)
+                val_lbl = QLabel(f"{cur_int} {c['unit']}")
                 val_lbl.setFont(QFont(ThemeTokens.FONT_NAME, 10, QFont.Weight.DemiBold))
                 val_lbl.setStyleSheet(f"color: {ThemeTokens.ACCENT_STEEL}; min-width: 48px;")
                 sl.valueChanged.connect(lambda v, l=val_lbl, u=c["unit"]: l.setText(f"{v} {u}"))
@@ -857,15 +1073,22 @@ class GpuDisplayTab(QWidget):
                 rl.addWidget(val_lbl)
                 self.cp_sliders_layout.addWidget(row_w)
                 self.custom_power_sliders[c["attr_id"]] = (sl, val_lbl, c["unit"])
+                self._last_cp_hw_vals[c["attr_id"]] = cur_int
         else:
             for c in ctrls:
-                pair = self.custom_power_sliders.get(c["attr_id"])
+                aid = c["attr_id"]
+                pair = self.custom_power_sliders.get(aid)
                 if pair:
                     sl, val_lbl, unit = pair
+                    raw_disp = int(c["default"]) if c.get("inactive_zero") else int(c["current"])
+                    cur_int = max(sl.minimum(), min(sl.maximum(), raw_disp))
+                    if preserve_pending and (sl.isSliderDown() or self._last_cp_hw_vals.get(aid) == cur_int):
+                        continue
+                    self._last_cp_hw_vals[aid] = cur_int
                     sl.blockSignals(True)
-                    sl.setValue(max(sl.minimum(), min(sl.maximum(), int(c["current"]))))
+                    sl.setValue(cur_int)
                     sl.blockSignals(False)
-                    val_lbl.setText(f"{c['current']} {unit}")
+                    val_lbl.setText(f"{cur_int} {unit}")
 
     def _on_custom_power_preset(self, preset_key: str):
         ok, msg = self.backend.apply_lenovo_custom_power_preset(preset_key)
@@ -1006,7 +1229,7 @@ class GpuDisplayTab(QWidget):
 
             if a.attr_type == "boolean":
                 sw = ToggleSwitch()
-                is_on = a.current_value.lower() in ("1", "enabled", "on", "true")
+                is_on = a.current_value.lower() in ("1", "enabled", "on", "true", "yes")
                 sw.setChecked(is_on)
                 sw.toggled.connect(lambda chk, aid=a.attr_id: self._on_toggle_bios_bool_attribute(aid, chk))
                 self.bios_attr_widgets[a.attr_id] = sw
@@ -1094,7 +1317,7 @@ class GpuDisplayTab(QWidget):
                 sw.blockSignals(False)
             QMessageBox.warning(self, "Falha ao Gravar BIOS", f"{attr_id}:\n{msg}")
 
-    def refresh_bios_state(self):
+    def refresh_bios_state(self, preserve_pending: bool = False):
         is_od_supp = self.backend.is_lcd_overdrive_supported()
         self.od_box.setVisible(is_od_supp)
         if is_od_supp:
@@ -1117,26 +1340,36 @@ class GpuDisplayTab(QWidget):
             self.bios_title_lbl.setText("Firmware Lenovo (BIOS / WMI)")
             self.bios_sub_lbl.setText("Parâmetros de firmware descobertos dinamicamente na BIOS.")
         self.bios_card.setVisible(bool(is_od_supp or show_dyn))
+        if not hasattr(self, "_last_bios_hw_vals"):
+            self._last_bios_hw_vals = {}
         attrs = {a.attr_id: a for a in self.backend.get_bios_attributes()}
         for aid, widget in self.bios_attr_widgets.items():
             attr = attrs.get(aid)
             if not attr:
                 continue
+            cur_str = str(attr.current_value)
             if isinstance(widget, ToggleSwitch):
+                self._last_bios_hw_vals[aid] = cur_str
                 widget.blockSignals(True)
-                widget.setChecked(attr.current_value.lower() in ("1", "enabled", "on", "true"))
+                widget.setChecked(cur_str.lower() in ("1", "enabled", "on", "true", "yes"))
                 widget.blockSignals(False)
             elif isinstance(widget, tuple) and len(widget) == 2:
                 sl, lbl = widget
-                if str(attr.current_value).strip().lstrip("-").isdigit():
-                    v = max(sl.minimum(), min(sl.maximum(), int(attr.current_value)))
+                if preserve_pending and (sl.isSliderDown() or self._last_bios_hw_vals.get(aid) == cur_str):
+                    continue
+                if cur_str.strip().lstrip("-").isdigit():
+                    v = max(sl.minimum(), min(sl.maximum(), int(cur_str)))
+                    self._last_bios_hw_vals[aid] = cur_str
                     sl.blockSignals(True)
                     sl.setValue(v)
                     sl.blockSignals(False)
                     lbl.setText(str(v))
             elif isinstance(widget, QComboBox):
-                idx = widget.findText(attr.current_value)
+                if preserve_pending and (widget.view().isVisible() or self._last_bios_hw_vals.get(aid) == cur_str):
+                    continue
+                idx = widget.findText(cur_str)
                 if idx >= 0:
+                    self._last_bios_hw_vals[aid] = cur_str
                     widget.blockSignals(True)
                     widget.setCurrentIndex(idx)
                     widget.blockSignals(False)

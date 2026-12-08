@@ -18,13 +18,14 @@ from core.qt_compat import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QFrame, QStackedWidget, QTimer, Qt, QFont,
     QIcon, QSize, QApplication, QMessageBox, QShortcut, QKeySequence,
-    QSystemTrayIcon
+    QSystemTrayIcon, QFileDialog, QDialog
 )
 from core.backend import HardwareBackend
+from core.i18n import set_language, apply_widget_translations, tr
 from core.key_mapper import is_valid_shortcut
 from core.dbus_service import DucksvantageDBusService
-from ui.theme_tokens import ThemeTokens
-from ui.components import StatusBadge
+from ui.theme_tokens import ThemeTokens, apply_theme, render_stylesheet
+from ui.components import StatusBadge, ToastBanner, CommandPaletteDialog
 from ui.tray_icon import SystemTrayManager
 from ui.osd_overlay import VantageOSDOverlay
 from ui.dashboard import VantageDashboardView
@@ -34,6 +35,7 @@ from ui.tabs.automation_tab import AutomationTab
 from ui.tabs.battery_tab import BatteryTab
 from ui.tabs.about_tab import AboutTab
 from ui.tabs.lighting_tab import LightingTab
+from ui.tabs.diagnostics_tab import DiagnosticsTab
 
 ICON_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "icons")
 
@@ -55,6 +57,8 @@ class MainWindow(QMainWindow):
         self._is_quitting = False
         self._active_shortcuts: List[QShortcut] = []
         self._last_key_action_ts: Dict[Tuple[str, str], float] = {}
+        set_language(self.backend.get_ui_language())
+        apply_theme(self.backend.get_ui_theme())
 
         model_title = self.backend.system_info.display_model_name
         self.setWindowTitle(f"Ducksvantage • {model_title}")
@@ -99,6 +103,7 @@ class MainWindow(QMainWindow):
         self.lighting_tab = LightingTab(self.backend)
         self.gpu_display_tab = GpuDisplayTab(self.backend)
         self.automation_tab = AutomationTab(self.backend)
+        self.diagnostics_tab = DiagnosticsTab(self.backend)
 
         self.stack.addWidget(self.dashboard_tab)    # Índice 0: Dashboard
         self.stack.addWidget(self.performance_tab)  # Índice 1: CPU & Térmico
@@ -107,6 +112,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.lighting_tab)     # Índice 4: Iluminação RGB 4-Zonas
         self.stack.addWidget(self.gpu_display_tab)  # Índice 5: GPU & Tela
         self.stack.addWidget(self.automation_tab)   # Índice 6: Automação & Atalhos
+        self.stack.addWidget(self.diagnostics_tab)  # Índice 7: Diagnóstico & Reparo
 
         if self.gpu_display_nav_btn is not None:
             self.gpu_display_nav_btn.setVisible(self.gpu_display_tab.has_any_supported_feature())
@@ -145,16 +151,128 @@ class MainWindow(QMainWindow):
         self.telemetry_timer.start()
 
         # Aplicar Modo da Interface (Básico / Avançado) e inicializar na Aba 0 (Dashboard)
+        self.toast_banner = ToastBanner(self)
+        self._palette_shortcut = QShortcut(QKeySequence("Ctrl+K"), self)
+        self._palette_shortcut.setContext(Qt.ShortcutContext.ApplicationShortcut)
+        self._palette_shortcut.activated.connect(self._open_command_palette)
+
         self.apply_ui_mode(self.backend.get_ui_mode())
+        self.apply_ui_language(self.backend.get_ui_language(), notify=False)
         self._switch_tab(0)
         self._on_telemetry_tick()
 
     def _apply_styles(self):
-        """Aplica o arquivo styles.qss com os tokens do Ducksvantage."""
+        """Aplica o arquivo styles.qss com o tema ativo do Ducksvantage."""
         qss_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "styles.qss")
         if os.path.exists(qss_path):
             with open(qss_path, "r", encoding="utf-8") as f:
-                self.setStyleSheet(f.read())
+                rendered = render_stylesheet(f.read(), self.backend.get_ui_theme())
+            app = QApplication.instance()
+            if app is not None:
+                app.setStyleSheet(rendered)
+            self.setStyleSheet(rendered)
+
+    def show_toast(self, message: str, accent_color: str = ""):
+        if hasattr(self, "toast_banner") and self.toast_banner is not None:
+            self.toast_banner.show_message(message, accent_color or ThemeTokens.ACCENT_STEEL)
+
+    def apply_ui_theme(self, theme_id: str, notify: bool = True):
+        tid = apply_theme(theme_id)
+        self._apply_styles()
+        self.apply_ui_mode(self.backend.get_ui_mode())
+        if hasattr(self, "dashboard_tab"):
+            self.dashboard_tab.refresh_theme_styles()
+        self._update_header_profile_pill()
+        if notify:
+            self.show_toast(tr(f"Tema aplicado: {tid}"), ThemeTokens.ACCENT_STEEL)
+
+    def apply_ui_language(self, lang: str, notify: bool = True):
+        clean = set_language(lang)
+        apply_widget_translations(self)
+        if hasattr(self, "tray_manager") and getattr(self.tray_manager, "menu", None):
+            apply_widget_translations(self.tray_manager.menu)
+        if notify:
+            self.show_toast("Language: English (US)" if clean == "en_US" else "Idioma: Português (BR)")
+
+    def _export_dashboard_csv(self):
+        dst, _ = QFileDialog.getSaveFileName(
+            self,
+            "Exportar Histórico em CSV",
+            os.path.expanduser("~/ducksvantage-telemetry.csv"),
+            "Arquivos CSV (*.csv)",
+        )
+        if not dst:
+            return
+        ok, msg = self.dashboard_tab.live_thermal_chart.export_csv(dst)
+        if ok:
+            self.show_toast(msg, ThemeTokens.STATUS_GREEN)
+        else:
+            QMessageBox.warning(self, "Exportar CSV", msg)
+
+    def _build_palette_commands(self) -> List[Dict[str, object]]:
+        cmds: List[Dict[str, object]] = [
+            {"id": "tab:0", "title": "Dashboard", "subtitle": "Gauges, perfil térmico e painel Edge", "keywords": "inicio home gpu cpu ram"},
+            {"id": "tab:1", "title": "CPU & Térmico", "subtitle": "TDP PL1/PL2, Turbo, Governor, Curva de Fan, Undervolt", "keywords": "tdp pl1 pl2 fan curva rpm undervolt"},
+            {"id": "tab:5", "title": "GPU & Tela", "subtitle": "GPU MUX, Hz, VRR, Dock, LCD Overdrive, BIOS WMI", "keywords": "mux hz refresh vrr bios dock"},
+            {"id": "tab:6", "title": "Automação & Atalhos", "subtitle": "Presets, Auto-Switch jogos, App Rules, Tecla Copilot", "keywords": "copilot f23 jogo rule preset"},
+            {"id": "tab:2", "title": "Bateria & Rede", "subtitle": "Conservação 80%, Carga 100%, Histórico, Wi-Fi, USB Wakeup", "keywords": "bateria 80 wifi wake"},
+            {"id": "tab:7", "title": "Diagnóstico & Reparo", "subtitle": "Checar trava 20W NVIDIA, FPS baixo, reparo 1-clique", "keywords": "20w reparo fps bug crash"},
+            {"id": "tab:3", "title": "Config. & Sistema", "subtitle": "Idioma, Tema, OSD, UDEV, Waybar, Plasma, Backup", "keywords": "idioma tema waybar plasma udev backup update"},
+        ]
+        if self.backend.features.rgb_keyboard:
+            cmds.append({"id": "tab:4", "title": "Iluminação RGB", "subtitle": "Efeitos e cores 4 zonas do teclado", "keywords": "rgb teclado cor luz"})
+        for pid, ptitle in (("low-power", "Silencioso"), ("balanced", "Equilibrado"), ("performance", "Desempenho"), ("max-power", "Max-Power")):
+            if pid in self.backend.get_supported_canonical_profiles():
+                cmds.append({"id": f"profile:{pid}", "title": f"Perfil: {ptitle}", "subtitle": "Alterar modo térmico ACPI", "keywords": f"perfil mode {pid}"})
+        if self.backend.features.eco_travel:
+            cmds.append({"id": "eco", "title": "Alternar Modo Viagem (Eco)", "subtitle": "Economia extrema de bateria", "keywords": "eco viagem travel"})
+        if self.backend.features.refresh_rate:
+            cmds.append({"id": "hz", "title": "Ciclar Taxa de Atualização (Hz)", "subtitle": "Alternar frequência da tela", "keywords": "hz refresh tela"})
+        cmds.extend([
+            {"id": "diag:sys", "title": "Executar Verificação do Sistema", "subtitle": "Abre Diagnóstico e roda checagem", "keywords": "diagnostico sistema 20w"},
+            {"id": "diag:game", "title": "Executar Verificação para Jogos", "subtitle": "Abre Diagnóstico e checa GPU/FPS", "keywords": "diagnostico jogo fps"},
+            {"id": "csv", "title": "Exportar Gráfico ao Vivo (CSV)", "subtitle": "Salva amostras de temperatura, W e RPM", "keywords": "csv exportar grafico"},
+        ])
+        for p in self.backend.get_user_presets():
+            pid = str(p.get("id", ""))
+            pname = str(p.get("name", pid))
+            if pid:
+                cmds.append({"id": f"preset:{pid}", "title": f"Preset: {pname}", "subtitle": self.backend.format_user_preset_summary(p), "keywords": f"preset {pname}"})
+        return cmds
+
+    def _open_command_palette(self):
+        dlg = CommandPaletteDialog(self._build_palette_commands(), self)
+        if dlg.exec() != QDialog.DialogCode.Accepted or not dlg.selected_command:
+            return
+        cid = str(dlg.selected_command.get("id", ""))
+        if cid.startswith("tab:"):
+            idx = int(cid.split(":", 1)[1])
+            if idx == 5 and self.gpu_display_nav_btn is not None and not self.gpu_display_nav_btn.isVisible():
+                return
+            self._switch_tab(idx)
+        elif cid.startswith("profile:"):
+            self._apply_profile(cid.split(":", 1)[1])
+        elif cid == "eco":
+            self._apply_eco_travel(not self.backend.get_eco_travel_mode())
+        elif cid == "hz":
+            ok, hz, msg = self.backend.cycle_refresh_rate()
+            if ok:
+                self._on_refresh_rate_changed(hz)
+                self.gpu_display_tab.refresh_display_state()
+            else:
+                self.show_toast(msg, ThemeTokens.COLOR_WARNING)
+        elif cid == "diag:sys":
+            self._switch_tab(7)
+            self.diagnostics_tab.run_system_check()
+        elif cid == "diag:game":
+            self._switch_tab(7)
+            self.diagnostics_tab.run_game_check()
+        elif cid == "csv":
+            self._export_dashboard_csv()
+        elif cid.startswith("preset:"):
+            pid = cid.split(":", 1)[1]
+            p = next((x for x in self.backend.get_user_presets() if x.get("id") == pid), None)
+            self._apply_preset_from_tray(pid, str((p or {}).get("name", pid)))
 
     def _create_header_bar(self) -> QFrame:
         header = QFrame()
@@ -207,6 +325,14 @@ class MainWindow(QMainWindow):
         self.header_bat_pill.setVisible(self.backend.features.battery)
         layout.addWidget(self.header_bat_pill)
 
+        self.btn_cmd_palette = QPushButton("Ctrl+K")
+        self.btn_cmd_palette.setToolTip("Busca Rápida de Configurações e Ações (Ctrl+K)")
+        self.btn_cmd_palette.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_cmd_palette.setFixedHeight(24)
+        self.btn_cmd_palette.setProperty("class", "secondaryButton")
+        self.btn_cmd_palette.clicked.connect(self._open_command_palette)
+        layout.addWidget(self.btn_cmd_palette)
+
         return header
 
     def _create_sidebar(self):
@@ -223,6 +349,7 @@ class MainWindow(QMainWindow):
             ("GPU && Tela", "nav_gpu.svg", "nav_gpu_active.svg", 5),
             ("Automação && Atalhos", "nav_automation.svg", "nav_automation_active.svg", 6),
             ("Bateria && Rede", "nav_battery.svg", "nav_battery_active.svg", 2),
+            ("Diagnóstico && Reparo", "tools.svg", "tools.svg", 7),
             ("Iluminação RGB", "nav_lighting.svg", "nav_lighting_active.svg", 4),
             ("Config. && Sistema", "nav_about.svg", "nav_about_active.svg", 3),
         ]
@@ -311,14 +438,14 @@ class MainWindow(QMainWindow):
         self.backend.set_ui_mode(mode)
         is_adv = self.backend.is_advanced_mode()
 
-        active_css = """
-            QPushButton {
-                background-color: #22252b;
-                color: #f4f5f7;
-                border: 1px solid #60a5fa;
+        active_css = f"""
+            QPushButton {{
+                background-color: {ThemeTokens.BG_CARD_ACTIVE};
+                color: {ThemeTokens.TEXT_WHITE_100};
+                border: 1px solid {ThemeTokens.ACCENT_STEEL};
                 border-radius: 4px;
                 padding: 0px 8px;
-            }
+            }}
         """
         idle_css = """
             QPushButton {
@@ -377,7 +504,7 @@ class MainWindow(QMainWindow):
             self.about_tab.update_permission_status()
             self.about_tab.update_kde_integration_status()
             self.about_tab.refresh_hardware_toggles()
-            self.about_tab.refresh_nvme_health(force=False)
+            self.about_tab.refresh_nvme_health(force=False, async_mode=True)
         elif index == 5:
             self.gpu_display_tab.refresh_all()
         elif index == 6:
@@ -412,7 +539,6 @@ class MainWindow(QMainWindow):
         self.tray_manager.one_time_full_charge_toggled.connect(self._apply_one_time_full_charge_from_tray)
 
         # 5. Controles do Painel EDGE & Controles Eventuais na Aba Config. & Sistema
-        self.dashboard_tab.camera_toggled.connect(self._apply_camera)
         self.dashboard_tab.touchpad_toggled.connect(self._apply_touchpad)
         self.dashboard_tab.kbd_backlight_requested.connect(self._apply_kbd_backlight)
         self.about_tab.fn_lock_toggled.connect(self._apply_fn_lock)
@@ -425,15 +551,25 @@ class MainWindow(QMainWindow):
         self.about_tab.preferences_changed.connect(self._on_preferences_changed)
         self.about_tab.settings_reset_completed.connect(self._on_factory_reset_completed)
         self.about_tab.test_osd_requested.connect(self._on_test_osd_requested)
+        self.about_tab.theme_changed.connect(self.apply_ui_theme)
+        self.about_tab.language_changed.connect(self.apply_ui_language)
+        self.about_tab.toast_requested.connect(self.show_toast)
+        self.dashboard_tab.csv_export_requested.connect(self._export_dashboard_csv)
         self.tray_manager.autostart_toggled.connect(self._apply_autostart)
 
-        # 7. Bandeja do Sistema (Ações rápidas e Sync)
+        # 7. Bandeja do Sistema (Ações rápidas e Sync — compatível com GNOME e KDE)
         self.tray_manager.preset_requested.connect(self._apply_preset_from_tray)
         self.tray_manager.refresh_rate_requested.connect(self._apply_refresh_rate_from_tray)
         self.tray_manager.game_auto_toggled.connect(self._apply_game_auto)
         self.tray_manager.touchpad_toggled.connect(self._apply_touchpad)
+        self.tray_manager.open_diagnostics_requested.connect(self._open_diagnostics_tab)
+        self.tray_manager.open_window_requested.connect(self._show_and_activate_window)
         self.tray_manager.show_window_requested.connect(self._toggle_visibility)
         self.tray_manager.quit_requested.connect(self._quit_app)
+
+        # 7.5 Diagnóstico & Reparo (Sistema / Jogos)
+        self.dashboard_tab.open_diagnostics_requested.connect(self._open_diagnostics_tab)
+        self.diagnostics_tab.repairs_completed.connect(self._on_diagnostics_repaired)
 
         # 8. GPU MUX Switch, Taxa de Atualização, VRR/Dock, LCD Overdrive, Presets e RGB
         self.performance_tab.cooling_changed.connect(self._on_cooling_preset_changed)
@@ -500,6 +636,16 @@ class MainWindow(QMainWindow):
             self._last_key_action_ts[key] = now
 
         res = self.backend.execute_mapped_action(action_id, custom_cmd)
+        if not res.get("ok", True):
+            err_msg = str(res.get("error") or "Não foi possível executar a ação configurada.")
+            self.osd.notify_feature_osd(
+                title="Atalho Não Executado",
+                subtitle=err_msg[:58],
+                icon_name="copilot_key.svg",
+                accent_color=ThemeTokens.COLOR_WARNING,
+            )
+            return
+
         osd_type = res.get("osd_type", "")
 
         if osd_type == "profile":
@@ -515,8 +661,9 @@ class MainWindow(QMainWindow):
             self._update_header_profile_pill()
             self.dashboard_tab.update_telemetry()
             self.performance_tab.refresh_profile_state()
+            self.gpu_display_tab.refresh_all()
             self.battery_tab.refresh_display()
-            self.tray_manager.update_tray_state()
+            self.tray_manager.update_tray_state(force_tooltip=True)
         elif osd_type == "refresh_rate":
             hz = res.get("hz", 60)
             self.osd.notify_refresh_rate(hz)
@@ -535,10 +682,16 @@ class MainWindow(QMainWindow):
                 "Para concluir a ativação no Linux, reinicie o computador ou a sessão gráfica."
             )
 
+    def _emit_dbus_status(self):
+        svc = getattr(self, "dbus_service", None)
+        if svc is not None:
+            svc.emit_status_changed()
+
     def _on_refresh_rate_changed(self, hz: int):
         self.osd.notify_refresh_rate(hz)
         self.tray_manager.rebuild_refresh_menu()
         self.tray_manager.update_tray_state()
+        self._emit_dbus_status()
 
     def _on_vrr_policy_changed(self, policy: str):
         labels = {"never": "Desligado", "automatic": "Automático", "always": "Sempre Ativo"}
@@ -597,6 +750,15 @@ class MainWindow(QMainWindow):
             else:
                 self.raise_()
                 self.activateWindow()
+        elif event_name == "resumed":
+            res = self.backend.reapply_state_after_resume()
+            if res.get("applied"):
+                self.show_toast(f"Pós-suspensão reaplicado: {res['summary']}", ThemeTokens.BORDER_CYAN)
+            self._update_header_profile_pill()
+            self.dashboard_tab.update_telemetry()
+            self.performance_tab.refresh_profile_state()
+            self.tray_manager.update_tray_state()
+            self._emit_dbus_status()
 
     def _apply_osd_preferences(self):
         self.osd.configure(
@@ -607,6 +769,8 @@ class MainWindow(QMainWindow):
 
     def _on_factory_reset_completed(self, msg: str):
         """Sincroniza toda a UI e bandeja imediatamente após Restauração de Fábrica."""
+        self.apply_ui_theme(self.backend.get_ui_theme(), notify=False)
+        self.apply_ui_language(self.backend.get_ui_language(), notify=False)
         self.apply_ui_mode(self.backend.get_ui_mode())
         self._on_preferences_changed()
         self.osd.notify_feature_osd(
@@ -618,6 +782,9 @@ class MainWindow(QMainWindow):
 
     def _on_preferences_changed(self):
         self._apply_osd_preferences()
+        self.apply_ui_theme(self.backend.get_ui_theme(), notify=False)
+        self.apply_ui_language(self.backend.get_ui_language(), notify=False)
+        self.apply_ui_mode(self.backend.get_ui_mode())
         self._register_qt_shortcuts()
         self._update_header_profile_pill()
         self.about_tab.refresh_preferences_ui()
@@ -636,7 +803,6 @@ class MainWindow(QMainWindow):
         self.tray_manager.rebuild_presets_menu()
         self.tray_manager.rebuild_refresh_menu()
         self.tray_manager.update_tray_state()
-        self.tray_manager.update_tray_state()
 
     def _on_test_osd_requested(self):
         self.osd.notify_feature_osd(
@@ -648,6 +814,7 @@ class MainWindow(QMainWindow):
 
     def _on_presets_updated(self):
         self.tray_manager.rebuild_presets_menu()
+        self._emit_dbus_status()
 
     def _apply_preset_from_tray(self, preset_id: str, preset_name: str):
         ok, msg = self.backend.apply_user_preset(preset_id)
@@ -725,6 +892,7 @@ class MainWindow(QMainWindow):
         self.gpu_display_tab.refresh_all()
         self.automation_tab.refresh_automation_state()
         self.tray_manager.update_tray_state()
+        self._emit_dbus_status()
 
     # =========================================================================
     # Ações e Sincronização de Hardware
@@ -775,12 +943,14 @@ class MainWindow(QMainWindow):
 
     def _on_profile_changed(self, profile_id: str):
         norm_prof = self.backend.normalize_profile(profile_id)
+        self.backend.sync_rgb_with_context(profile=norm_prof)
         self.osd.notify_thermal_mode(norm_prof)
         self._update_header_profile_pill()
         self.dashboard_tab.update_telemetry()
         self.performance_tab.refresh_profile_state()
         self.automation_tab.refresh_automation_state()
         self.tray_manager.update_tray_state()
+        self._emit_dbus_status()
 
     def _apply_eco_travel(self, enable: bool):
         ok, msg = self.backend.set_eco_travel_mode(enable)
@@ -794,10 +964,13 @@ class MainWindow(QMainWindow):
             self._update_header_profile_pill()
             self.dashboard_tab.update_telemetry()
             self.performance_tab.refresh_profile_state()
+            self.gpu_display_tab.refresh_all()
             self.battery_tab.refresh_display()
-            self.tray_manager.update_tray_state()
+            self.tray_manager.update_tray_state(force_tooltip=True)
+            self._emit_dbus_status()
         else:
             self.dashboard_tab.item_eco_travel.set_checked(not enable)
+            self.tray_manager.update_tray_state()
             QMessageBox.warning(self, "Permissão Necessária", msg)
 
     def _apply_game_auto(self, enable: bool):
@@ -817,26 +990,26 @@ class MainWindow(QMainWindow):
         success, msg = self.backend.set_conservation_mode(active)
         if success:
             if active and self.backend.features.rapid_charge:
-                self.backend.set_rapid_charge(False)
                 self.dashboard_tab.item_rapid_charge.set_checked(False)
             self.dashboard_tab.item_conservation.set_checked(active)
             self.battery_tab.refresh_display()
             self.tray_manager.update_tray_state()
         else:
             self.dashboard_tab.item_conservation.set_checked(not active)
+            self.tray_manager.update_tray_state()
             QMessageBox.warning(self, "Permissão Necessária", f"Não foi possível alterar o Modo de Conservação:\n{msg}")
 
     def _apply_rapid_charge(self, active: bool):
         success, msg = self.backend.set_rapid_charge(active)
         if success:
             if active and self.backend.features.conservation_mode:
-                self.backend.set_conservation_mode(False)
                 self.dashboard_tab.item_conservation.set_checked(False)
             self.dashboard_tab.item_rapid_charge.set_checked(active)
             self.battery_tab.refresh_display()
             self.tray_manager.update_tray_state()
         else:
             self.dashboard_tab.item_rapid_charge.set_checked(not active)
+            self.tray_manager.update_tray_state()
             QMessageBox.warning(self, "Permissão Necessária", f"Não foi possível alterar o Carregamento Rápido:\n{msg}")
 
     def _on_conservation_changed(self, active: bool):
@@ -857,12 +1030,6 @@ class MainWindow(QMainWindow):
             self.about_tab.refresh_hardware_toggles()
             QMessageBox.warning(self, "Permissão Necessária", f"Não foi possível alterar o Fn-Lock:\n{msg}")
 
-    def _apply_camera(self, active: bool):
-        success, msg = self.backend.set_camera_power(active)
-        if not success:
-            self.dashboard_tab.item_camera.set_checked(not active)
-            QMessageBox.warning(self, "Permissão Necessária", f"Não foi possível alterar o obturador da câmera:\n{msg}")
-
     def _apply_usb_charging(self, active: bool):
         success, msg = self.backend.set_usb_charging(active)
         if not success:
@@ -871,8 +1038,10 @@ class MainWindow(QMainWindow):
 
     def _apply_touchpad(self, locked: bool):
         ok, msg = self.backend.set_touchpad_status(locked)
-        if not ok and getattr(self.dashboard_tab, "item_touchpad", None):
-            self.dashboard_tab.item_touchpad.set_checked(not locked)
+        if not ok:
+            if getattr(self.dashboard_tab, "item_touchpad", None):
+                self.dashboard_tab.item_touchpad.set_checked(not locked)
+            self.tray_manager.update_tray_state()
             QMessageBox.warning(self, "Touchpad", f"Não foi possível alterar o estado do Touchpad:\n{msg}")
         else:
             if getattr(self.dashboard_tab, "item_touchpad", None):
@@ -898,14 +1067,28 @@ class MainWindow(QMainWindow):
         for ev in events:
             ev_type = ev.get("type")
 
-            # 1. Troca de Perfil via Fn+Q no teclado físico
+            # 1. Troca de Perfil via Fn+Q / GNOME / KDE / terminal
             if ev_type == "profile_changed":
                 new_p = ev.get("new", "balanced")
                 self._on_profile_changed(new_p)
 
+            # 1b. Alteração externa do modo de ventoinha (EC fan_mode)
+            elif ev_type == "fan_mode_changed":
+                preset_id = ev.get("preset", "auto")
+                self.performance_tab.refresh_profile_state()
+                self.dashboard_tab.update_telemetry()
+                self.tray_manager.update_tray_state()
+                self.osd.notify_feature_osd(
+                    title="Ventoinhas: Turbo Máximo" if preset_id == "max" else "Ventoinhas: Automático (EC)",
+                    subtitle="Sincronizado com o controlador do hardware",
+                    icon_name="fan_curve.svg",
+                    accent_color=ThemeTokens.ACCENT_STEEL if preset_id == "max" else ThemeTokens.THERMAL_BALANCED,
+                )
+
             # 2. Conexão / Desconexão da Fonte AC
             elif ev_type == "ac_changed":
                 online = ev.get("ac_online", True)
+                self.backend.sync_rgb_with_context(ac_online=online)
                 p_icon = os.path.join(ICON_DIR, "power.svg")
                 if online:
                     self.osd.show_osd(
@@ -938,23 +1121,13 @@ class MainWindow(QMainWindow):
                 )
                 self.about_tab.refresh_hardware_toggles()
 
-            # 4. Obturador de Câmera (E-Shutter)
-            elif ev_type == "camera_changed":
-                val = ev.get("value", True)
-                self.osd.show_osd(
-                    title="Obturador da Câmera",
-                    subtitle="Câmera Ativada" if val else "Câmera Bloqueada (Privacidade)",
-                    icon_path=os.path.join(ICON_DIR, "edge_camera.svg"),
-                    accent_color=ThemeTokens.BORDER_CYAN if val else ThemeTokens.COLOR_DANGER
-                )
-                self.dashboard_tab.item_camera.set_checked(val)
-
-            # 5. Modo de Conservação
+            # 4. Modo de Conservação
             elif ev_type == "conservation_changed":
                 val = ev.get("value", False)
                 self.dashboard_tab.item_conservation.set_checked(val)
                 self.battery_tab.refresh_display()
                 self.tray_manager.update_tray_state()
+                self._emit_dbus_status()
 
             # 6. Brilho do Teclado (Fn + Espaço)
             elif ev_type == "kbd_backlight_changed":
@@ -973,6 +1146,7 @@ class MainWindow(QMainWindow):
                 reason = ev.get("reason", "ac")
                 self.osd.notify_refresh_rate(hz, reason=reason)
                 self.gpu_display_tab.refresh_display_state()
+                self._emit_dbus_status()
 
     def _on_test_battery_alert(self):
         """Dispara imediatamente um alerta de teste no KDE Plasma e no OSD."""
@@ -992,6 +1166,11 @@ class MainWindow(QMainWindow):
 
     def _on_telemetry_tick(self):
         """Atualização periódica de telemetria visual, Curva de Ventoinhas, App Rules e Alertas (1500ms)."""
+        dash_updated_this_tick = False
+        perf_updated_this_tick = False
+        gpu_updated_this_tick = False
+        auto_updated_this_tick = False
+
         # 1. Aplicar tick dinâmico da Curva de Ventoinhas Personalizada no EC
         self.backend.apply_dynamic_fan_curve_tick()
 
@@ -1025,16 +1204,24 @@ class MainWindow(QMainWindow):
             self.dashboard_tab.update_telemetry()
             self.performance_tab.refresh_profile_state()
             self.gpu_display_tab.refresh_display_state()
-            self.automation_tab.refresh_automation_state()
-            self.tray_manager.update_tray_state()
+            self.automation_tab.refresh_automation_state(sync_key_widgets=False)
+            dash_updated_this_tick = True
+            perf_updated_this_tick = True
+            auto_updated_this_tick = True
+            self._emit_dbus_status()
 
         if self.backend.get_active_game():
-            cpu_m = self.backend.get_cpu_metrics()
+            # Lê a temperatura da CPU diretamente (sem chamar psutil.cpu_percent) para não zerar o gauge do Dashboard
+            cpu_temp_c = (
+                self.backend._read_file_int(self.backend.paths.cpu_temp_input, 0) / 1000.0
+                if self.backend.paths.cpu_temp_input
+                else 0.0
+            )
             gpu_m = self.backend.get_gpu_metrics()
             rapl_w = self.backend._read_rapl_package_watts()
             tot_w = (gpu_m.power_draw_w if gpu_m.available else 0.0) + (rapl_w if rapl_w > 0 else 0.0)
             self.backend.update_game_session_peaks(
-                cpu_m.temperature_c,
+                cpu_temp_c,
                 gpu_m.temperature_c if gpu_m.available else 0.0,
                 tot_w,
             )
@@ -1051,10 +1238,15 @@ class MainWindow(QMainWindow):
                     accent_color=ThemeTokens.ACCENT_STEEL,
                 )
             self._update_header_profile_pill()
-            self.dashboard_tab.update_telemetry()
-            self.performance_tab.refresh_profile_state()
-            self.gpu_display_tab.refresh_all()
-            self.tray_manager.update_tray_state()
+            if not dash_updated_this_tick:
+                self.dashboard_tab.update_telemetry()
+                dash_updated_this_tick = True
+            if not perf_updated_this_tick:
+                self.performance_tab.refresh_profile_state()
+                perf_updated_this_tick = True
+            self.gpu_display_tab.refresh_all(preserve_pending=True)
+            gpu_updated_this_tick = True
+            self._emit_dbus_status()
 
         # 3. Verificar Alertas Inteligentes de Ciclo de Vida, Carga 100% Única e NVMe
         ot_ev = self.backend.check_one_time_full_charge_tick()
@@ -1079,6 +1271,27 @@ class MainWindow(QMainWindow):
                 nvme_al["title"], nvme_al["message"], nvme_al.get("urgency", "critical")
             )
 
+        for tr_ev in self.backend.check_automation_triggers():
+            et = tr_ev.get("type")
+            if et == "low_battery_eco":
+                self.osd.notify_feature_osd(
+                    title="Modo Viagem Ativado (Bateria Baixa)",
+                    subtitle=f"Bateria em {tr_ev['percent']}% (<= {tr_ev['threshold']}%)",
+                    icon_name="eco_travel.svg",
+                    accent_color=ThemeTokens.STATUS_GREEN,
+                )
+            elif et in ("quiet_hours_entered", "quiet_hours_exited"):
+                self.osd.notify_feature_osd(
+                    title="Horário Silencioso Ativado" if et == "quiet_hours_entered" else "Horário Silencioso Encerrado",
+                    subtitle="Modo Silencioso aplicado" if et == "quiet_hours_entered" else "Perfil anterior restaurado",
+                    icon_name="thermal_quiet.svg",
+                    accent_color=ThemeTokens.THERMAL_QUIET,
+                )
+            self._update_header_profile_pill()
+            self.dashboard_tab.update_telemetry()
+            self.performance_tab.refresh_profile_state()
+            self._emit_dbus_status()
+
         bat_alerts = self.backend.check_battery_smart_alerts(force_test=False)
         for al in bat_alerts:
             urg = al.get("urgency", "normal")
@@ -1096,18 +1309,22 @@ class MainWindow(QMainWindow):
 
         if self.isVisible():
             idx = self.stack.currentIndex()
-            if idx == 0:
+            if idx == 0 and not dash_updated_this_tick:
                 self.dashboard_tab.update_telemetry()
-            elif idx == 1:
+            elif idx == 1 and not perf_updated_this_tick:
                 self.performance_tab.refresh_profile_state()
             elif idx == 2:
                 self.battery_tab.refresh_display()
             elif idx == 3:
-                self.about_tab.refresh_nvme_health(force=False)
-            elif idx == 5:
-                self.gpu_display_tab.refresh_all()
-            elif idx == 6:
-                self.automation_tab.refresh_automation_state()
+                self.about_tab.refresh_nvme_health(force=False, async_mode=True)
+                self.about_tab.update_permission_status()
+                combo = getattr(self.about_tab, "combo_eco_brightness", None)
+                if combo is None or not combo.view().isVisible():
+                    self.about_tab.refresh_hardware_toggles()
+            elif idx == 5 and not gpu_updated_this_tick:
+                self.gpu_display_tab.refresh_all(preserve_pending=True)
+            elif idx == 6 and not auto_updated_this_tick:
+                self.automation_tab.refresh_automation_state(sync_key_widgets=False)
 
         bat = self.backend.get_battery_info()
         self.header_bat_pill.setVisible(bat.available)
@@ -1130,19 +1347,19 @@ class MainWindow(QMainWindow):
         self.header_profile_pill.setVisible(True)
         prof = self.backend.normalize_profile(self.backend.get_platform_profile())
         if prof == "max-power":
-            self.header_profile_pill.setText("MAX-POWER")
+            self.header_profile_pill.setText(tr("MAX-POWER"))
             self.header_profile_pill.setColor("transparent", ThemeTokens.ACCENT_STEEL)
         elif prof == "custom":
-            self.header_profile_pill.setText("CUSTOM")
+            self.header_profile_pill.setText(tr("CUSTOM"))
             self.header_profile_pill.setColor("transparent", ThemeTokens.THERMAL_CUSTOM)
         elif prof == "performance":
-            self.header_profile_pill.setText("DESEMPENHO")
+            self.header_profile_pill.setText(tr("DESEMPENHO"))
             self.header_profile_pill.setColor("transparent", ThemeTokens.THERMAL_PERFORMANCE)
         elif prof in ("low-power", "quiet"):
-            self.header_profile_pill.setText("SILENCIOSO")
+            self.header_profile_pill.setText(tr("SILENCIOSO"))
             self.header_profile_pill.setColor("transparent", ThemeTokens.THERMAL_QUIET)
         else:
-            self.header_profile_pill.setText("EQUILIBRADO")
+            self.header_profile_pill.setText(tr("EQUILIBRADO"))
             self.header_profile_pill.setColor("transparent", ThemeTokens.TEXT_WHITE_80)
 
     def _apply_autostart(self, enabled: bool):
@@ -1161,14 +1378,33 @@ class MainWindow(QMainWindow):
             accent_color=ThemeTokens.STATUS_GREEN if enabled else ThemeTokens.BORDER_CYAN
         )
 
-    def _toggle_visibility(self):
-        if self.isVisible():
-            self.hide()
+    def _open_diagnostics_tab(self):
+        self._show_and_activate_window()
+        self._switch_tab(7)
+
+    def _on_diagnostics_repaired(self, _msg: str):
+        self._update_header_profile_pill()
+        self.dashboard_tab.update_telemetry()
+        self.performance_tab.refresh_profile_state()
+        self.gpu_display_tab.refresh_all()
+        self.battery_tab.refresh_display()
+        self.about_tab.update_permission_status()
+        self.tray_manager.update_tray_state(force_tooltip=True)
+
+    def _show_and_activate_window(self):
+        if self.isMinimized():
+            self.showNormal()
         else:
             self.show()
-            self.raise_()
-            self.activateWindow()
-            self._on_telemetry_tick()
+        self.raise_()
+        self.activateWindow()
+        self._on_telemetry_tick()
+
+    def _toggle_visibility(self):
+        if self.isVisible() and not self.isMinimized() and self.isActiveWindow():
+            self.hide()
+        else:
+            self._show_and_activate_window()
 
     def _quit_app(self):
         self._is_quitting = True
@@ -1178,8 +1414,12 @@ class MainWindow(QMainWindow):
             self.telemetry_timer.stop()
         if hasattr(self, "about_tab") and hasattr(self.about_tab, "cleanup_workers"):
             self.about_tab.cleanup_workers()
+        if hasattr(self, "diagnostics_tab") and hasattr(self.diagnostics_tab, "cleanup_workers"):
+            self.diagnostics_tab.cleanup_workers()
         if hasattr(self, "dbus_service") and self.dbus_service:
             self.dbus_service.stop()
+        if hasattr(self, "tray_manager") and self.tray_manager:
+            self.tray_manager.cleanup()
         if hasattr(self, "backend") and self.backend:
             self.backend.close()
         QApplication.quit()

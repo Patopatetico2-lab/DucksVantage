@@ -15,16 +15,19 @@ import psutil
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from core.backend import HardwareBackend
+from core.dbus_service import DucksvantageCommandRouter, format_waybar_payload, query_dbus_status
 from core.permissions import PermissionsManager
 from core.qt_compat import is_qt_available
 
 
 def _terminate_previous_instances() -> None:
-    """Encerra instâncias GUI antigas do Ducksvantage evitando colisão com outros 'main.py' ou chamadas CLI."""
+    """Encerra instâncias GUI antigas do Ducksvantage evitando colisão com shells, outros 'main.py' ou chamadas CLI."""
     my_pid = os.getpid()
+    parent_pid = os.getppid()
     self_path = os.path.abspath(__file__)
+    self_dir = os.path.dirname(self_path)
     cli_flags = {
-        "--status", "--json", "--diagnostic", "--list-presets",
+        "--status", "--json", "--waybar", "--diagnostic", "--list-presets",
         "--cycle-profile", "--cycle-hz", "--apply-preset",
         "--profile", "--conservation", "--install-udev", "--autostart",
         "--eco", "--reset-defaults",
@@ -32,17 +35,40 @@ def _terminate_previous_instances() -> None:
     terminated = []
     for proc in psutil.process_iter(["pid", "name", "cmdline"]):
         try:
-            if proc.info["pid"] == my_pid:
+            pid = proc.info["pid"]
+            if pid in (my_pid, parent_pid):
                 continue
             cmd_list = proc.info.get("cmdline") or []
-            cmdline = " ".join(cmd_list)
+            if not cmd_list:
+                continue
             pname = (proc.info.get("name") or "").lower()
-            is_ducksvantage_proc = (
-                self_path in cmd_list
-                or "DucksVantage/main.py" in cmdline
-                or "/bin/ducksvantage" in cmdline
-                or "ducksvantage" in pname
-            )
+            exe_base = os.path.basename(cmd_list[0]).lower()
+            is_python = ("python" in exe_base) or ("python" in pname)
+            is_launcher = (exe_base == "ducksvantage") or (pname == "ducksvantage")
+
+            is_ducksvantage_proc = False
+            if is_launcher:
+                is_ducksvantage_proc = True
+            elif is_python:
+                args_low = [a.lower() for a in cmd_list[1:]]
+                if (
+                    self_path in cmd_list
+                    or any(
+                        a.endswith("/ducksvantage/main.py")
+                        or a.endswith("/ducksvantage-main/main.py")
+                        or a == "ducksvantage/main.py"
+                        for a in args_low
+                    )
+                ):
+                    is_ducksvantage_proc = True
+                elif any(a == "main.py" or a.endswith("/main.py") for a in args_low):
+                    try:
+                        p_cwd = proc.cwd()
+                        if p_cwd and os.path.abspath(p_cwd) == self_dir:
+                            is_ducksvantage_proc = True
+                    except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess, AttributeError):
+                        pass
+
             if not is_ducksvantage_proc:
                 continue
             if any(arg in cli_flags or any(arg.startswith(f + "=") for f in cli_flags) for arg in cmd_list):
@@ -63,6 +89,11 @@ def _terminate_previous_instances() -> None:
 def run_cli_mode(args, backend: HardwareBackend):
     """Executa ações via linha de comando (sem interface gráfica)."""
     use_json = bool(getattr(args, "json", False))
+
+    if getattr(args, "waybar", False):
+        status = DucksvantageCommandRouter(backend).get_status_dict()
+        print(json.dumps(format_waybar_payload(status), ensure_ascii=False))
+        return
 
     if args.status:
         if use_json:
@@ -237,11 +268,22 @@ def main():
     parser.add_argument("--diagnostic", action="store_true", help="Imprime o relatório técnico de diagnóstico de hardware")
     parser.add_argument("--eco", type=str, choices=["on", "off", "toggle"], help="Ativa/desativa/alterna o Modo Viagem")
     parser.add_argument("--reset-defaults", action="store_true", help="Restaura configurações e hardware ao padrão de fábrica")
+    parser.add_argument("--waybar", action="store_true", help="Imprime status em JSON para módulo custom do Waybar (Hyprland/Sway)")
     parser.add_argument("--json", action="store_true", help="Formata saída CLI compatível em JSON (status, presets, ações)")
     args = parser.parse_args()
 
-    if (
+    if args.waybar and not (
         args.status or args.profile or args.conservation or args.install_udev or args.autostart
+        or args.cycle_profile or args.cycle_hz or args.apply_preset or args.list_presets or args.diagnostic
+        or args.eco or getattr(args, "reset_defaults", False)
+    ):
+        cached_status = query_dbus_status()
+        if cached_status is not None:
+            print(json.dumps(format_waybar_payload(cached_status), ensure_ascii=False))
+            return
+
+    if (
+        args.status or args.waybar or args.profile or args.conservation or args.install_udev or args.autostart
         or args.cycle_profile or args.cycle_hz or args.apply_preset or args.list_presets or args.diagnostic
         or args.eco or getattr(args, "reset_defaults", False)
     ):
@@ -275,8 +317,18 @@ def main():
     app.setDesktopFileName("ducksvantage")
     app.setWindowIcon(QIcon(os.path.join(base_dir, "assets", "app_icon.svg")))
 
-    # Verifica suporte à bandeja do sistema (evita processo fantasma em GNOME puro ou Wayland sem tray)
+    # Verifica suporte à bandeja do sistema (no GNOME autostart, AppIndicator pode subir 1-3s depois)
     tray_available = QSystemTrayIcon.isSystemTrayAvailable()
+    desktop_env = (os.environ.get("XDG_CURRENT_DESKTOP") or os.environ.get("XDG_SESSION_DESKTOP") or "").lower()
+    if args.minimized and not tray_available and "gnome" in desktop_env:
+        import time as _time
+        deadline = _time.time() + 3.0
+        while _time.time() < deadline:
+            app.processEvents()
+            if QSystemTrayIcon.isSystemTrayAvailable():
+                tray_available = True
+                break
+            _time.sleep(0.2)
     app.setQuitOnLastWindowClosed(not tray_available)
 
     qss_file = os.path.join(base_dir, "styles.qss")

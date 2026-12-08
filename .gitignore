@@ -86,3 +86,6 @@ Thumbs.db
 node_modules/
 out/
 
+# Local user config backups
+config-backup/
+

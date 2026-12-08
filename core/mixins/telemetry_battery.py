@@ -39,13 +39,13 @@ class TelemetryBatteryNetworkMixin:
         if not bat.available or bat.energy_design_wh <= 0:
             return []
 
-        raw_hist = self.settings.get("battery_history", [])
-        if not isinstance(raw_hist, list):
-            raw_hist = []
+        prev_raw = self.settings.get("battery_history", [])
+        if not isinstance(prev_raw, list):
+            prev_raw = []
 
         # Descartar quaisquer entradas sintéticas/estimadas legadas; manter somente leituras reais
         raw_hist = [
-            item for item in raw_hist
+            dict(item) for item in prev_raw
             if isinstance(item, dict) and not item.get("estimated", False)
         ]
 
@@ -65,9 +65,10 @@ class TelemetryBatteryNetworkMixin:
         else:
             raw_hist.append(today_entry)
 
-        # Manter até 24 pontos históricos reais
+        # Manter até 24 pontos históricos reais e só gravar no disco se houve alteração real
         raw_hist = raw_hist[-24:]
-        self.settings.set("battery_history", raw_hist)
+        if raw_hist != prev_raw:
+            self.settings.set("battery_history", raw_hist)
 
         return [
             BatteryHistoryEntry(
@@ -86,28 +87,62 @@ class TelemetryBatteryNetworkMixin:
 
 
     # =========================================================================
-    # Bateria: Exclusão Mútua (Conservation Mode vs. Rapid Charge)
+    # Bateria: Exclusão Mútua (Conservation Mode vs. Rapid Charge) + ThinkPad Thresholds
     # =========================================================================
+    def get_charge_stop_threshold(self) -> int:
+        if self.paths.charge_end_threshold and os.path.exists(self.paths.charge_end_threshold):
+            val = self._read_file_int(self.paths.charge_end_threshold, default=80)
+            if 50 <= val <= 100:
+                return val
+        return max(60, min(95, int(self.settings.get("charge_stop_threshold", 80) or 80)))
+
+    def set_charge_stop_threshold(self, pct: int, allow_elevation: bool = True) -> Tuple[bool, str]:
+        target = max(60, min(100, int(pct)))
+        self.settings.set("charge_stop_threshold", min(95, target))
+        targets = []
+        bat_dirs = getattr(self.paths, "extra_battery_dirs", None) or ([self.paths.battery_dir] if self.paths.battery_dir else [])
+        for bdir in bat_dirs:
+            end_p = os.path.join(bdir, "charge_control_end_threshold") if bdir else None
+            if end_p and os.path.exists(end_p):
+                targets.append((end_p, str(target)))
+        if not targets and self.paths.charge_end_threshold and os.path.exists(self.paths.charge_end_threshold):
+            targets.append((self.paths.charge_end_threshold, str(target)))
+        if not targets:
+            return False, "Controle de limite de carga (%) não encontrado neste hardware."
+        ok, msg = PermissionsManager.write_multiple_sysfs_values(targets, allow_elevation=allow_elevation)
+        if ok:
+            self._last_conservation = (target <= 85)
+            return True, f"Limite de carga configurado em {target}%."
+        return False, msg
+
     def get_conservation_mode(self) -> bool:
-        if not self.paths.conservation_mode:
-            return False
-        return self._read_file_int(self.paths.conservation_mode, default=0) == 1
+        if self.paths.conservation_mode and os.path.exists(self.paths.conservation_mode):
+            return self._read_file_int(self.paths.conservation_mode, default=0) == 1
+        if self.paths.charge_end_threshold and os.path.exists(self.paths.charge_end_threshold):
+            val = self._read_file_int(self.paths.charge_end_threshold, default=100)
+            return 1 <= val <= 85
+        return False
 
     def set_conservation_mode(self, enable: bool, allow_elevation: bool = True) -> Tuple[bool, str]:
         """
-        Ativa/desativa o Modo de Conservação (~80%).
+        Ativa/desativa o Modo de Conservação (~80%) ou charge_control_end_threshold (ThinkPad).
         Regra de Exclusão Mútua: se ativar Conservação, desativa Rapid Charge.
         """
-        if not self.paths.conservation_mode:
+        if not self.paths.conservation_mode and not self.paths.charge_end_threshold:
             return False, "Modo de Conservação não suportado neste modelo."
 
         if enable and self.get_rapid_charge():
             self.set_rapid_charge(False, allow_elevation=allow_elevation)
 
-        val = "1" if enable else "0"
-        ok, msg = PermissionsManager.write_sysfs_value(
-            self.paths.conservation_mode, val, allow_elevation=allow_elevation
-        )
+        if self.paths.conservation_mode and os.path.exists(self.paths.conservation_mode):
+            val = "1" if enable else "0"
+            ok, msg = PermissionsManager.write_sysfs_value(
+                self.paths.conservation_mode, val, allow_elevation=allow_elevation
+            )
+        else:
+            stop_pct = min(95, max(60, int(self.settings.get("charge_stop_threshold", 80) or 80))) if enable else 100
+            ok, msg = self.set_charge_stop_threshold(stop_pct, allow_elevation=allow_elevation)
+
         if ok:
             self._last_conservation = enable
             if enable and bool(self.settings.get("one_time_full_charge_active", False)):
@@ -181,21 +216,6 @@ class TelemetryBatteryNetworkMixin:
             self._last_fn_lock = enable
         return ok, msg
 
-    def get_camera_power(self) -> bool:
-        if not self.paths.camera_power:
-            return True
-        return self._read_file_int(self.paths.camera_power, default=1) == 1
-
-    def set_camera_power(self, enable: bool, allow_elevation: bool = True) -> Tuple[bool, str]:
-        if not self.paths.camera_power:
-            return False, "Obturador eletrônico da câmera não suportado via sysfs."
-        ok, msg = PermissionsManager.write_sysfs_value(
-            self.paths.camera_power, "1" if enable else "0", allow_elevation=allow_elevation
-        )
-        if ok:
-            self._last_camera = enable
-        return ok, msg
-
     def get_usb_charging(self) -> bool:
         if not self.paths.usb_charging:
             return False
@@ -224,6 +244,20 @@ class TelemetryBatteryNetworkMixin:
             self._last_kbd_bright = clamped
         return ok, msg
 
+    @staticmethod
+    def _get_desktop_session_info() -> Tuple[str, bool]:
+        desktop = (
+            os.environ.get("XDG_CURRENT_DESKTOP")
+            or os.environ.get("XDG_SESSION_DESKTOP")
+            or os.environ.get("DESKTOP_SESSION")
+            or ""
+        ).lower()
+        is_wayland = bool(
+            os.environ.get("WAYLAND_DISPLAY")
+            or "wayland" in (os.environ.get("XDG_SESSION_TYPE") or "").lower()
+        )
+        return desktop, is_wayland
+
     def get_touchpad_status(self) -> bool:
         """Retorna True se o Touchpad estiver bloqueado (desativado)."""
         if self.paths.touchpad and os.path.exists(self.paths.touchpad):
@@ -234,9 +268,36 @@ class TelemetryBatteryNetworkMixin:
         if self._cached_touchpad_status is not None and (now - self._last_touchpad_scan < 3.0):
             return self._cached_touchpad_status
 
-        if self._touchpad_event_name and (shutil.which("qdbus6") or shutil.which("qdbus")):
-            plat = os.environ.get("QT_QPA_PLATFORM", "").lower()
-            if plat not in ("offscreen", "minimal") and (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
+        plat = os.environ.get("QT_QPA_PLATFORM", "").lower()
+        has_display = bool(os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"))
+        desktop, _is_wayland = self._get_desktop_session_info()
+
+        if plat not in ("offscreen", "minimal") and has_display:
+            if "gnome" in desktop and shutil.which("gsettings"):
+                try:
+                    res = subprocess.run(
+                        [
+                            "gsettings", "get",
+                            "org.gnome.desktop.peripherals.touchpad",
+                            "send-events",
+                        ],
+                        capture_output=True, text=True, timeout=1.5
+                    )
+                    if res.returncode == 0:
+                        val_low = res.stdout.strip().strip("'\"").lower()
+                        if val_low in ("disabled", "enabled", "disabled-on-external-mouse"):
+                            locked = (val_low == "disabled")
+                            self._cached_touchpad_status = locked
+                            self._last_touchpad_scan = now
+                            return locked
+                except Exception:
+                    pass
+
+            if (
+                self._touchpad_event_name
+                and ("kde" in desktop or "plasma" in desktop or not desktop)
+                and (shutil.which("qdbus6") or shutil.which("qdbus"))
+            ):
                 qdbus_bin = "qdbus6" if shutil.which("qdbus6") else "qdbus"
                 try:
                     res = subprocess.run(
@@ -278,7 +339,30 @@ class TelemetryBatteryNetworkMixin:
                 return True, f"Bloqueio do Touchpad {'ativado' if locked else 'desativado'}."
             return False, msg
 
-        if (shutil.which("qdbus6") or shutil.which("qdbus")) and self._touchpad_event_name:
+        desktop, is_wayland = self._get_desktop_session_info()
+
+        if "gnome" in desktop and shutil.which("gsettings"):
+            try:
+                res = subprocess.run(
+                    [
+                        "gsettings", "set",
+                        "org.gnome.desktop.peripherals.touchpad",
+                        "send-events",
+                        "disabled" if locked else "enabled",
+                    ],
+                    capture_output=True, text=True, timeout=2
+                )
+                if res.returncode == 0:
+                    applied = True
+            except Exception:
+                pass
+
+        if (
+            not applied
+            and ("kde" in desktop or "plasma" in desktop or not desktop)
+            and (shutil.which("qdbus6") or shutil.which("qdbus"))
+            and self._touchpad_event_name
+        ):
             qdbus_bin = "qdbus6" if shutil.which("qdbus6") else "qdbus"
             try:
                 res = subprocess.run(
@@ -298,7 +382,13 @@ class TelemetryBatteryNetworkMixin:
             except Exception:
                 pass
 
-        if not applied and shutil.which("xinput") and self._touchpad_device_name and os.environ.get("DISPLAY"):
+        if (
+            not applied
+            and not is_wayland
+            and shutil.which("xinput")
+            and self._touchpad_device_name
+            and os.environ.get("DISPLAY")
+        ):
             try:
                 res = subprocess.run(
                     ["xinput", "disable" if locked else "enable", self._touchpad_device_name],
@@ -308,24 +398,6 @@ class TelemetryBatteryNetworkMixin:
                     applied = True
             except Exception:
                 pass
-
-        if not applied and shutil.which("gsettings"):
-            desktop = (os.environ.get("XDG_CURRENT_DESKTOP") or "").lower()
-            if "gnome" in desktop:
-                try:
-                    res = subprocess.run(
-                        [
-                            "gsettings", "set",
-                            "org.gnome.desktop.peripherals.touchpad",
-                            "send-events",
-                            "disabled" if locked else "enabled",
-                        ],
-                        capture_output=True, text=True, timeout=2
-                    )
-                    if res.returncode == 0:
-                        applied = True
-                except Exception:
-                    pass
 
         if not applied:
             return False, "Não foi possível alterar o estado do Touchpad no compositor atual."
@@ -473,70 +545,70 @@ class TelemetryBatteryNetworkMixin:
             if now - self._last_nvidia_smi_time < 2.5:
                 if self._cached_nvidia_metrics is not None:
                     return self._cached_nvidia_metrics
-                return metrics
-            self._last_nvidia_smi_time = now
-            try:
-                cmd = [
-                    "nvidia-smi",
-                    "--query-gpu=gpu_name,temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw,clocks.current.graphics,pstate,clocks_event_reasons.hw_thermal_slowdown,clocks_event_reasons.sw_thermal_slowdown,clocks_event_reasons.hw_power_brake_slowdown,clocks_event_reasons.sw_power_cap",
-                    "--format=csv,noheader,nounits"
-                ]
-                res = subprocess.run(cmd, capture_output=True, text=True, timeout=2)
-                if res.returncode == 0 and res.stdout.strip():
-                    line = res.stdout.strip().splitlines()[0]
-                    parts = [p.strip() for p in line.split(",")]
-                    if len(parts) >= 5:
-                        name = parts[0]
-                        self._cached_gpu_name = name
-                        self._cached_gpu_short = self._format_short_gpu_name(name)
+            else:
+                self._last_nvidia_smi_time = now
+                try:
+                    cmd = [
+                        "nvidia-smi",
+                        "--query-gpu=gpu_name,temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw,clocks.current.graphics,pstate,clocks_event_reasons.hw_thermal_slowdown,clocks_event_reasons.sw_thermal_slowdown,clocks_event_reasons.hw_power_brake_slowdown,clocks_event_reasons.sw_power_cap",
+                        "--format=csv,noheader,nounits"
+                    ]
+                    res = subprocess.run(cmd, capture_output=True, text=True, timeout=2)
+                    if res.returncode == 0 and res.stdout.strip():
+                        line = res.stdout.strip().splitlines()[0]
+                        parts = [p.strip() for p in line.split(",")]
+                        if len(parts) >= 5:
+                            name = parts[0]
+                            self._cached_gpu_name = name
+                            self._cached_gpu_short = self._format_short_gpu_name(name)
 
-                        def _safe_float(s: str) -> float:
-                            try:
-                                return float(s)
-                            except ValueError:
-                                return 0.0
+                            def _safe_float(s: str) -> float:
+                                try:
+                                    return float(s)
+                                except ValueError:
+                                    return 0.0
 
-                        def _safe_int(s: str) -> int:
-                            try:
-                                return int(float(s))
-                            except ValueError:
-                                return 0
+                            def _safe_int(s: str) -> int:
+                                try:
+                                    return int(float(s))
+                                except ValueError:
+                                    return 0
 
-                        thr_reasons: List[str] = []
-                        if len(parts) >= 12:
-                            reason_cols = (
-                                (parts[8], "thermal_hw"),
-                                (parts[9], "thermal_sw"),
-                                (parts[10], "power_brake"),
-                                (parts[11], "power_cap"),
+                            thr_reasons: List[str] = []
+                            if len(parts) >= 12:
+                                reason_cols = (
+                                    (parts[8], "thermal_hw"),
+                                    (parts[9], "thermal_sw"),
+                                    (parts[10], "power_brake"),
+                                    (parts[11], "power_cap"),
+                                )
+                                for raw_flag, tag in reason_cols:
+                                    if raw_flag.strip().lower() == "active":
+                                        thr_reasons.append(tag)
+                            self._cached_gpu_throttle_reasons = thr_reasons
+
+                            nv_metrics = GPUMetrics(
+                                available=True,
+                                vendor="NVIDIA",
+                                name=name,
+                                short_name=self._cached_gpu_short,
+                                runtime_state="Ativa",
+                                temperature_c=_safe_float(parts[1]),
+                                utilization_percent=_safe_int(parts[2]),
+                                memory_used_mb=_safe_int(parts[3]),
+                                memory_total_mb=_safe_int(parts[4]),
+                                power_draw_w=_safe_float(parts[5]) if len(parts) >= 6 else 0.0,
+                                clock_mhz=_safe_int(parts[6]) if len(parts) >= 7 else 0,
+                                pstate=parts[7] if len(parts) >= 8 else "P0",
+                                throttle_reasons=thr_reasons,
                             )
-                            for raw_flag, tag in reason_cols:
-                                if raw_flag.strip().lower() == "active":
-                                    thr_reasons.append(tag)
-                        self._cached_gpu_throttle_reasons = thr_reasons
+                            self._cached_nvidia_metrics = nv_metrics
+                            return nv_metrics
+                except Exception:
+                    pass
 
-                        nv_metrics = GPUMetrics(
-                            available=True,
-                            vendor="NVIDIA",
-                            name=name,
-                            short_name=self._cached_gpu_short,
-                            runtime_state="Ativa",
-                            temperature_c=_safe_float(parts[1]),
-                            utilization_percent=_safe_int(parts[2]),
-                            memory_used_mb=_safe_int(parts[3]),
-                            memory_total_mb=_safe_int(parts[4]),
-                            power_draw_w=_safe_float(parts[5]) if len(parts) >= 6 else 0.0,
-                            clock_mhz=_safe_int(parts[6]) if len(parts) >= 7 else 0,
-                            pstate=parts[7] if len(parts) >= 8 else "P0",
-                            throttle_reasons=thr_reasons,
-                        )
-                        self._cached_nvidia_metrics = nv_metrics
-                        return nv_metrics
-            except Exception:
-                pass
-
-            if self._cached_nvidia_metrics is not None:
-                return self._cached_nvidia_metrics
+                if self._cached_nvidia_metrics is not None:
+                    return self._cached_nvidia_metrics
 
         # 3. Fallback DRM / HWMon para AMD Radeon (amdgpu) ou Intel (i915 / xe)
         drm_card = self.paths.igpu_drm_card
@@ -731,53 +803,80 @@ class TelemetryBatteryNetworkMixin:
 
     def get_battery_info(self) -> BatteryInfo:
         """
-        Lê os detalhes elétricos reais de /sys/class/power_supply/BAT*/:
-        energy_full vs energy_full_design (com fallback para charge_full * voltage),
-        status real, potência em W, voltagem em V, ciclos e fabricante.
+        Lê os detalhes elétricos reais de /sys/class/power_supply/BAT*/ (incluindo múltiplas baterias BAT0+BAT1).
         """
         info = BatteryInfo()
         if not self.paths.battery_dir:
             return info
 
         b_dir = self.paths.battery_dir
+        extra_dirs = [d for d in (getattr(self.paths, "extra_battery_dirs", None) or []) if d and os.path.isdir(d)]
+        bat_dirs = extra_dirs if (b_dir in extra_dirs and len(extra_dirs) > 1) else [b_dir]
+
         info.available = True
-        info.capacity_percent = self._read_file_int(os.path.join(b_dir, "capacity"), default=0)
+        info.battery_count = len(bat_dirs)
         info.status = self._read_file_text(os.path.join(b_dir, "status")) or "Unknown"
-        info.cycle_count = self._read_file_int(os.path.join(b_dir, "cycle_count"), default=0)
         info.manufacturer = self._read_file_text(os.path.join(b_dir, "manufacturer")) or "Lenovo"
         info.model_name = self._read_file_text(os.path.join(b_dir, "model_name")) or "BAT0"
         info.technology = self._read_file_text(os.path.join(b_dir, "technology")) or "Li-poly"
 
-        voltage_uV = self._read_file_int(os.path.join(b_dir, "voltage_now"), default=0)
-        voltage_min_uV = self._read_file_int(os.path.join(b_dir, "voltage_min_design"), default=11500000)
-        info.voltage_v = round(voltage_uV / 1_000_000.0, 2)
+        total_e_now = 0
+        total_e_full = 0
+        total_e_des = 0
+        total_p_uw = 0
+        total_cycles = 0
+        cap_weighted = 0.0
+        v_list = []
 
-        power_uW = self._read_file_int(os.path.join(b_dir, "power_now"), default=0)
-        if power_uW == 0:
-            current_uA = self._read_file_int(os.path.join(b_dir, "current_now"), default=0)
-            if current_uA > 0 and voltage_uV > 0:
-                power_uW = int((current_uA / 1_000_000.0) * (voltage_uV / 1_000_000.0) * 1_000_000)
-        info.power_draw_w = round(power_uW / 1_000_000.0, 2)
+        for d in bat_dirs:
+            v_now = self._read_file_int(os.path.join(d, "voltage_now"), default=0)
+            v_min = self._read_file_int(os.path.join(d, "voltage_min_design"), default=11500000)
+            if v_now > 0:
+                v_list.append(v_now)
+            p_uw = self._read_file_int(os.path.join(d, "power_now"), default=0)
+            if p_uw == 0:
+                c_ua = self._read_file_int(os.path.join(d, "current_now"), default=0)
+                if c_ua > 0 and v_now > 0:
+                    p_uw = int((c_ua / 1_000_000.0) * (v_now / 1_000_000.0) * 1_000_000)
+            total_p_uw += p_uw
+            total_cycles += self._read_file_int(os.path.join(d, "cycle_count"), default=0)
 
-        energy_now_uWh = self._read_file_int(os.path.join(b_dir, "energy_now"), default=0)
-        energy_full_uWh = self._read_file_int(os.path.join(b_dir, "energy_full"), default=0)
-        energy_design_uWh = self._read_file_int(os.path.join(b_dir, "energy_full_design"), default=0)
+            e_now = self._read_file_int(os.path.join(d, "energy_now"), default=0)
+            e_full = self._read_file_int(os.path.join(d, "energy_full"), default=0)
+            e_des = self._read_file_int(os.path.join(d, "energy_full_design"), default=0)
+            if e_full == 0:
+                c_now = self._read_file_int(os.path.join(d, "charge_now"), default=0)
+                c_full = self._read_file_int(os.path.join(d, "charge_full"), default=0)
+                c_des = self._read_file_int(os.path.join(d, "charge_full_design"), default=0)
+                ref_v = (v_min or v_now or 11500000) / 1_000_000.0
+                e_now = int(c_now * ref_v)
+                e_full = int(c_full * ref_v)
+                e_des = int(c_des * ref_v)
+            total_e_now += e_now
+            total_e_full += e_full
+            total_e_des += e_des
+            cap_d = self._read_file_int(os.path.join(d, "capacity"), default=0)
+            cap_weighted += cap_d * max(1, e_full)
+            if len(bat_dirs) > 1:
+                st_d = (self._read_file_text(os.path.join(d, "status")) or "").strip()
+                if st_d.lower() in ("charging", "discharging"):
+                    info.status = st_d
 
-        if energy_full_uWh == 0:
-            charge_now_uAh = self._read_file_int(os.path.join(b_dir, "charge_now"), default=0)
-            charge_full_uAh = self._read_file_int(os.path.join(b_dir, "charge_full"), default=0)
-            charge_design_uAh = self._read_file_int(os.path.join(b_dir, "charge_full_design"), default=0)
-            ref_v = (voltage_min_uV or voltage_uV or 11500000) / 1_000_000.0
-            energy_now_uWh = int(charge_now_uAh * ref_v)
-            energy_full_uWh = int(charge_full_uAh * ref_v)
-            energy_design_uWh = int(charge_design_uAh * ref_v)
+        info.cycle_count = total_cycles
+        info.voltage_v = round((sum(v_list) / len(v_list)) / 1_000_000.0, 2) if v_list else 0.0
+        info.power_draw_w = round(total_p_uw / 1_000_000.0, 2)
+        info.energy_now_wh = round(total_e_now / 1_000_000.0, 2)
+        info.energy_full_wh = round(total_e_full / 1_000_000.0, 2)
+        info.energy_design_wh = round(total_e_des / 1_000_000.0, 2)
+        if len(bat_dirs) == 1:
+            info.capacity_percent = self._read_file_int(os.path.join(b_dir, "capacity"), default=0)
+        elif total_e_full > 0:
+            info.capacity_percent = max(0, min(100, int(round((total_e_now / total_e_full) * 100.0))))
+        else:
+            info.capacity_percent = int(round(cap_weighted / len(bat_dirs)))
 
-        info.energy_now_wh = round(energy_now_uWh / 1_000_000.0, 2)
-        info.energy_full_wh = round(energy_full_uWh / 1_000_000.0, 2)
-        info.energy_design_wh = round(energy_design_uWh / 1_000_000.0, 2)
-
-        if energy_design_uWh > 0 and energy_full_uWh > 0:
-            health = (energy_full_uWh / energy_design_uWh) * 100.0
+        if total_e_des > 0 and total_e_full > 0:
+            health = (total_e_full / total_e_des) * 100.0
             info.health_percent = round(min(health, 100.0), 1)
 
         raw_bat_temp = self._read_file_int(os.path.join(b_dir, "temp"), default=0)
@@ -803,6 +902,8 @@ class TelemetryBatteryNetworkMixin:
         info.conservation_mode_supported = self.features.conservation_mode
         if info.conservation_mode_supported:
             info.conservation_mode_active = self.get_conservation_mode()
+        info.charge_threshold_supported = self.features.charge_threshold
+        info.charge_stop_threshold = self.get_charge_stop_threshold()
         info.rapid_charge_supported = self.features.rapid_charge
         info.rapid_charge_active = self.get_rapid_charge()
 
@@ -973,7 +1074,7 @@ class TelemetryBatteryNetworkMixin:
                 except Exception:
                     pass
 
-        if has_iw and not iw_ok and not nmcli_ok:
+        if has_iw and not iw_ok:
             return False, f"Permissão necessária para alterar o Power Save do Wi-Fi ({wifi_if}) via iw."
         if not has_iw and not sysfs_ok and not nmcli_ok:
             return False, f"Sem permissão de escrita em {pm_path}."
@@ -1082,6 +1183,7 @@ class TelemetryBatteryNetworkMixin:
             cfg["alert_80_enabled"]
             and bat.ac_connected
             and bat.conservation_mode_active
+            and (bat.status or "").strip().lower() != "discharging"
             and 79 <= bat.capacity_percent <= 81
             and not self._alerted_80_this_session
         ):
@@ -1120,10 +1222,11 @@ class TelemetryBatteryNetworkMixin:
         candidates = [
             self.paths.platform_profile,
             self.paths.conservation_mode,
+            self.paths.charge_end_threshold,
+            self.paths.charge_start_threshold,
             self.paths.rapid_charge,
             self.paths.charge_types,
             self.paths.fn_lock,
-            self.paths.camera_power,
             self.paths.usb_charging,
             self.paths.touchpad,
             self.paths.fan_mode,
@@ -1137,10 +1240,15 @@ class TelemetryBatteryNetworkMixin:
             "/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference",
             self.paths.rapl_pl1,
             self.paths.rapl_pl2,
+            self.paths.rapl_mmio_pl1,
+            self.paths.rapl_mmio_pl2,
             self.paths.nvidia_pci_power_control,
             self.paths.lcd_overdrive,
             self.paths.gpu_mode,
         ]
+        if self.paths.lenovo_wmi_attr_dir and os.path.isdir(self.paths.lenovo_wmi_attr_dir):
+            for cv in sorted(glob.glob(os.path.join(self.paths.lenovo_wmi_attr_dir, "*", "current_value"))):
+                candidates.append(cv)
         return [p for p in candidates if p is not None and os.path.exists(p)]
 
     def has_full_write_permissions(self) -> bool:

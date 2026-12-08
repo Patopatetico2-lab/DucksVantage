@@ -47,20 +47,41 @@ class GamingAutoSwitchMixin:
             self._game_power_sum_w = 0.0
             self._game_power_samples = 0
 
-    def _restore_active_game_side_effects(self) -> Tuple[bool, List[str]]:
-        """Restaura perfil, governor e ajustes extras aplicados durante jogo/regra ativa."""
-        restore_prof = self._pre_game_profile or "balanced"
-        if restore_prof in ("performance", "max-power"):
-            restore_prof = "balanced" if self._get_ac_online() == 1 else "low-power"
+    def _finalize_game_session_history(self, finished_game: str) -> Optional[Dict[str, Any]]:
+        """Encerra e persiste o resumo térmico da sessão de jogo caso tenha durado >= 30s."""
+        session_summary = None
+        if self._game_session_start_ts > 0:
+            dur_s = max(0, int(round(time.time() - self._game_session_start_ts)))
+            p_samples = int(getattr(self, "_game_power_samples", 0) or 0)
+            p_sum = float(getattr(self, "_game_power_sum_w", 0.0) or 0.0)
+            avg_w = round(p_sum / p_samples, 1) if p_samples > 0 else 0.0
+            session_summary = {
+                "duration_sec": dur_s,
+                "peak_cpu_c": round(self._game_peak_cpu_c, 1),
+                "peak_gpu_c": round(self._game_peak_gpu_c, 1),
+                "avg_power_w": avg_w,
+            }
+            if dur_s >= 30:
+                hist = self.get_game_session_history()
+                hist.append({
+                    "timestamp": datetime.datetime.now().strftime("%d/%m %H:%M"),
+                    "game": finished_game,
+                    "duration_sec": dur_s,
+                    "peak_cpu_c": round(self._game_peak_cpu_c, 1),
+                    "peak_gpu_c": round(self._game_peak_gpu_c, 1),
+                    "avg_power_w": avg_w,
+                    "profile": str(self.get_platform_profile()),
+                })
+                self.settings.set("game_session_history", hist[-30:])
+        self._game_session_start_ts = 0.0
+        self._game_peak_cpu_c = 0.0
+        self._game_peak_gpu_c = 0.0
+        self._game_power_sum_w = 0.0
+        self._game_power_samples = 0
+        return session_summary
 
-        ok_restore, _ = self.set_platform_profile(restore_prof, allow_elevation=False)
-        if self.features.cpu_governor:
-            avail_g = self.get_available_cpu_governors()
-            prev_gov = getattr(self, "_pre_game_governor", "") or "powersave"
-            if prev_gov not in avail_g:
-                prev_gov = "powersave" if "powersave" in avail_g else (avail_g[0] if avail_g else "powersave")
-            self.set_cpu_governor(prev_gov, allow_elevation=False)
-
+    def _restore_game_only_side_effects(self) -> List[str]:
+        """Restaura apenas ajustes auxiliares aplicados durante jogo/preset (turbo, TDP, curva, Hz, touchpad, VRR, Wi-Fi)."""
         extras: List[str] = []
         if self._game_changed_turbo:
             prev_tb = self._pre_game_turbo
@@ -86,6 +107,7 @@ class GamingAutoSwitchMixin:
                     bool(prev_fc.get("enabled", False)),
                     prev_fc.get("cpu_temp_limit"),
                     prev_fc.get("gpu_temp_limit"),
+                    allow_elevation=False,
                 )
 
         if self._game_changed_refresh:
@@ -131,6 +153,36 @@ class GamingAutoSwitchMixin:
                 except Exception:
                     pass
 
+        post_cmd = str(getattr(self, "_active_rule_post_cmd", "") or "").strip()
+        if post_cmd:
+            self._active_rule_post_cmd = ""
+            try:
+                subprocess.Popen(
+                    ["sh", "-c", post_cmd],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                )
+                extras.append("Post-Cmd")
+            except Exception:
+                pass
+
+        return extras
+
+    def _restore_active_game_side_effects(self) -> Tuple[bool, List[str]]:
+        """Restaura perfil, governor e ajustes extras aplicados durante jogo/regra ativa."""
+        restore_prof = self._pre_game_profile or "balanced"
+        if restore_prof in ("performance", "max-power"):
+            restore_prof = "balanced" if self._get_ac_online() == 1 else "low-power"
+
+        ok_restore, _ = self.set_platform_profile(restore_prof, allow_elevation=False)
+        self._last_restored_profile = restore_prof
+        if self.features.cpu_governor:
+            avail_g = self.get_available_cpu_governors()
+            prev_gov = getattr(self, "_pre_game_governor", "") or "powersave"
+            if prev_gov not in avail_g:
+                prev_gov = "powersave" if "powersave" in avail_g else (avail_g[0] if avail_g else "powersave")
+            self.set_cpu_governor(prev_gov, allow_elevation=False)
+
+        extras = self._restore_game_only_side_effects()
         return ok_restore, extras
 
     def get_game_target_profile(self) -> str:
@@ -431,7 +483,10 @@ class GamingAutoSwitchMixin:
                     capture_output=True, text=True, timeout=0.5,
                 )
                 if res.returncode == 0 and res.stdout:
-                    m_cnt = re.search(r"(\d+)", res.stdout)
+                    m_cnt = (
+                        re.search(r"(?:uint32|int32|uint64|int64)\s+(\d+)", res.stdout)
+                        or re.search(r"\b(\d+)\b", res.stdout)
+                    )
                     if m_cnt and int(m_cnt.group(1)) > 0:
                         found_game = "GameMode (Jogo Ativo)"
             except Exception:
@@ -455,7 +510,16 @@ class GamingAutoSwitchMixin:
         return rules
 
     def add_app_power_rule(
-        self, executable: str, profile: str, label: str = "", preset_id: str = ""
+        self,
+        executable: str,
+        profile: str,
+        label: str = "",
+        preset_id: str = "",
+        refresh_max: bool = False,
+        lock_touchpad: bool = False,
+        wifi_low_latency: bool = False,
+        pre_cmd: str = "",
+        post_cmd: str = "",
     ) -> Tuple[bool, str]:
         """Adiciona ou atualiza uma regra de perfil/preset de energia vinculada a um executável."""
         clean_exec = os.path.basename(executable.strip()).lower()
@@ -472,31 +536,38 @@ class GamingAutoSwitchMixin:
                     norm_prof = self.normalize_profile(str(p_obj["profile"]))
         clean_label = label.strip() or f"{clean_exec} ({target_desc})"
         rules = list(self.get_app_power_rules())
+        rule_fields = {
+            "profile": norm_prof,
+            "preset_id": clean_preset,
+            "label": clean_label,
+            "enabled": True,
+            "refresh_max": bool(refresh_max),
+            "lock_touchpad": bool(lock_touchpad),
+            "wifi_low_latency": bool(wifi_low_latency),
+            "pre_cmd": str(pre_cmd or "").strip(),
+            "post_cmd": str(post_cmd or "").strip(),
+        }
         updated = False
         for item in rules:
             if str(item.get("executable", "")).lower() == clean_exec:
-                item["profile"] = norm_prof
-                item["preset_id"] = clean_preset
-                item["label"] = clean_label
-                item["enabled"] = True
+                item.update(rule_fields)
                 updated = True
                 break
         if not updated:
-            rules.append({
-                "executable": clean_exec,
-                "label": clean_label,
-                "profile": norm_prof,
-                "preset_id": clean_preset,
-                "enabled": True,
-            })
+            rules.append({"executable": clean_exec, **rule_fields})
         self.settings.set("app_power_rules", rules)
+        self._cached_running_app_rule = None
+        self._last_app_rule_scan_time = 0.0
         return True, f"Regra '{clean_exec}' -> {target_desc} salva com sucesso."
 
     def remove_app_power_rule(self, executable: str) -> Tuple[bool, str]:
         clean_exec = os.path.basename(executable.strip()).lower()
         rules = [r for r in self.get_app_power_rules() if str(r.get("executable", "")).lower() != clean_exec]
         self.settings.set("app_power_rules", rules)
+        self._cached_running_app_rule = None
+        self._last_app_rule_scan_time = 0.0
         if self._active_rule_exec == clean_exec:
+            self._restore_active_game_side_effects()
             self._active_rule_exec = None
             self._active_game_name = None
         return True, f"Regra '{clean_exec}' removida."
@@ -509,7 +580,10 @@ class GamingAutoSwitchMixin:
                 item["enabled"] = bool(enabled)
                 break
         self.settings.set("app_power_rules", rules)
+        self._cached_running_app_rule = None
+        self._last_app_rule_scan_time = 0.0
         if not enabled and self._active_rule_exec == clean_exec:
+            self._restore_active_game_side_effects()
             self._active_rule_exec = None
             self._active_game_name = None
         return True, f"Regra '{clean_exec}' {'ativada' if enabled else 'desativada'}."
@@ -585,6 +659,11 @@ class GamingAutoSwitchMixin:
             "label": str(best.get("label") or best.get("executable")),
             "profile": self.normalize_profile(str(best.get("profile", "performance"))),
             "preset_id": str(best.get("preset_id", "") or "").strip(),
+            "refresh_max": bool(best.get("refresh_max", False)),
+            "lock_touchpad": bool(best.get("lock_touchpad", False)),
+            "wifi_low_latency": bool(best.get("wifi_low_latency", False)),
+            "pre_cmd": str(best.get("pre_cmd", "") or "").strip(),
+            "post_cmd": str(best.get("post_cmd", "") or "").strip(),
         }
         self._cached_running_app_rule = res
         self._last_app_rule_scan_time = now
@@ -639,9 +718,18 @@ class GamingAutoSwitchMixin:
 
         # Novo jogo ou aplicativo mapeado iniciou (ou mudou de regra ativa)
         if target_name and target_name != self._active_game_name:
-            if not self._active_game_name:
+            prev_active_name = self._active_game_name
+            prev_was_real_game = bool(prev_active_name and not self._active_rule_exec)
+            if not prev_active_name:
                 self._pre_game_profile = self.get_platform_profile()
                 self._pre_game_governor = self.get_cpu_governor()
+            elif prev_was_real_game and rule_exec:
+                # Jogo encerrou enquanto uma App Rule já estava aberta: registra sessão e limpa efeitos exclusivos de jogo
+                self._finalize_game_session_history(prev_active_name)
+                self._restore_game_only_side_effects()
+            elif prev_active_name and not prev_was_real_game and rule_exec:
+                # Trocando de uma App Rule para outra: limpa efeitos de preset da regra anterior antes de aplicar a nova
+                self._restore_game_only_side_effects()
 
             self._active_game_name = target_name
             self._active_rule_exec = rule_exec
@@ -690,39 +778,45 @@ class GamingAutoSwitchMixin:
                     extras.append(f"Preset: {target_preset['name']}")
             else:
                 ok_prof, _ = self.set_platform_profile(target_prof or "performance", allow_elevation=False)
-                if self.features.cpu_governor:
+                # Em intel_pstate, nunca forçar governor='performance' pois trava EPP (EBUSY) e quebra o power-profiles-daemon;
+                # _sync_cpu_epp_for_profile já ajusta EPP='performance' mantendo powersave compatível.
+                if self.features.cpu_governor and not self._is_intel_pstate_active():
                     gov = "performance" if target_prof in ("performance", "max-power") else "powersave"
                     self.set_cpu_governor(gov, allow_elevation=False)
 
+            want_refresh_max = self.get_game_auto_refresh_max() if not rule_exec else bool(detected_rule and detected_rule.get("refresh_max"))
+            want_lock_tp = self.get_game_auto_lock_touchpad() if not rule_exec else bool(detected_rule and detected_rule.get("lock_touchpad"))
+            want_wifi_ll = self.get_game_auto_wifi_low_latency() if not rule_exec else bool(detected_rule and detected_rule.get("wifi_low_latency"))
+
+            # 1. Eleva taxa de atualização para a máxima suportada ao iniciar jogo/regra
+            if want_refresh_max and self.features.refresh_rate and not self._game_changed_refresh:
+                try:
+                    ref_info = self.get_display_refresh_info()
+                    if ref_info.available and len(ref_info.available_rates) > 1:
+                        max_hz = max(ref_info.available_rates)
+                        if ref_info.current_hz < max_hz:
+                            self._pre_game_refresh_hz = ref_info.current_hz
+                            ok_hz, _ = self.set_refresh_rate(max_hz)
+                            if ok_hz:
+                                self._game_changed_refresh = True
+                                extras.append(f"{max_hz} Hz")
+                            else:
+                                self._pre_game_refresh_hz = None
+                except Exception:
+                    pass
+
+            # 2. Bloqueia o touchpad durante o jogo/regra (somente se não estava bloqueado antes)
+            if want_lock_tp and self.features.touchpad_control and not self._game_locked_touchpad:
+                try:
+                    if not self.get_touchpad_status():
+                        ok_tp, _ = self.set_touchpad_status(True, allow_elevation=False)
+                        if ok_tp:
+                            self._game_locked_touchpad = True
+                            extras.append("Touchpad Bloqueado")
+                except Exception:
+                    pass
+
             if not rule_exec:
-                # 1. Eleva taxa de atualização para a máxima suportada ao iniciar jogo (se ainda não alterada pelo preset)
-                if self.get_game_auto_refresh_max() and self.features.refresh_rate and not self._game_changed_refresh:
-                    try:
-                        ref_info = self.get_display_refresh_info()
-                        if ref_info.available and len(ref_info.available_rates) > 1:
-                            max_hz = max(ref_info.available_rates)
-                            if ref_info.current_hz < max_hz:
-                                self._pre_game_refresh_hz = ref_info.current_hz
-                                ok_hz, _ = self.set_refresh_rate(max_hz)
-                                if ok_hz:
-                                    self._game_changed_refresh = True
-                                    extras.append(f"{max_hz} Hz")
-                                else:
-                                    self._pre_game_refresh_hz = None
-                    except Exception:
-                        pass
-
-                # 2. Bloqueia o touchpad durante o jogo (somente se não estava bloqueado antes)
-                if self.get_game_auto_lock_touchpad() and self.features.touchpad_control and not self._game_locked_touchpad:
-                    try:
-                        if not self.get_touchpad_status():
-                            ok_tp, _ = self.set_touchpad_status(True, allow_elevation=False)
-                            if ok_tp:
-                                self._game_locked_touchpad = True
-                                extras.append("Touchpad Bloqueado")
-                    except Exception:
-                        pass
-
                 # 3. VRR (Adaptive Sync) automático durante o jogo
                 pref_vrr = self.get_game_vrr_policy()
                 if pref_vrr != "keep" and self.features.refresh_rate and not getattr(self, "_game_changed_vrr", False):
@@ -739,20 +833,34 @@ class GamingAutoSwitchMixin:
                     except Exception:
                         pass
 
-                # 4. Baixa Latência no Wi-Fi (Power Save OFF) durante jogos sem elevar privilégio
-                if (
-                    self.get_game_auto_wifi_low_latency()
-                    and self.features.wifi_power_save
-                    and not getattr(self, "_game_changed_wifi", False)
-                ):
+            # 4. Baixa Latência no Wi-Fi (Power Save OFF) durante jogos/regras sem elevar privilégio
+            if (
+                want_wifi_ll
+                and self.features.wifi_power_save
+                and not getattr(self, "_game_changed_wifi", False)
+            ):
+                try:
+                    net_st = self.get_network_power_status(force=True)
+                    if net_st.wifi_available and net_st.wifi_power_save_on:
+                        ok_wf, _ = self.set_wifi_power_saving(False, allow_elevation=False)
+                        if ok_wf:
+                            self._pre_game_wifi_ps = True
+                            self._game_changed_wifi = True
+                            extras.append("Wi-Fi Baixa Latência")
+                except Exception:
+                    pass
+
+            # 5. Hooks pré/pós execução de regra por aplicativo
+            if rule_exec and detected_rule:
+                pre_c = str(detected_rule.get("pre_cmd", "") or "").strip()
+                self._active_rule_post_cmd = str(detected_rule.get("post_cmd", "") or "").strip()
+                if pre_c:
                     try:
-                        net_st = self.get_network_power_status(force=True)
-                        if net_st.wifi_available and net_st.wifi_power_save_on:
-                            ok_wf, _ = self.set_wifi_power_saving(False, allow_elevation=False)
-                            if ok_wf:
-                                self._pre_game_wifi_ps = True
-                                self._game_changed_wifi = True
-                                extras.append("Wi-Fi Baixa Latência")
+                        subprocess.Popen(
+                            ["sh", "-c", pre_c],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                        )
+                        extras.append("Pre-Cmd")
                     except Exception:
                         pass
 
@@ -773,37 +881,21 @@ class GamingAutoSwitchMixin:
             self._active_rule_exec = None
 
             session_summary = None
-            if not was_rule_exec and self._game_session_start_ts > 0:
-                dur_s = max(0, int(round(time.time() - self._game_session_start_ts)))
-                p_samples = int(getattr(self, "_game_power_samples", 0) or 0)
-                p_sum = float(getattr(self, "_game_power_sum_w", 0.0) or 0.0)
-                avg_w = round(p_sum / p_samples, 1) if p_samples > 0 else 0.0
-                session_summary = {
-                    "duration_sec": dur_s,
-                    "peak_cpu_c": round(self._game_peak_cpu_c, 1),
-                    "peak_gpu_c": round(self._game_peak_gpu_c, 1),
-                    "avg_power_w": avg_w,
-                }
-                if dur_s >= 30:
-                    hist = self.get_game_session_history()
-                    hist.append({
-                        "timestamp": datetime.datetime.now().strftime("%d/%m %H:%M"),
-                        "game": finished_game,
-                        "duration_sec": dur_s,
-                        "peak_cpu_c": round(self._game_peak_cpu_c, 1),
-                        "peak_gpu_c": round(self._game_peak_gpu_c, 1),
-                        "avg_power_w": avg_w,
-                        "profile": str(self.get_platform_profile()),
-                    })
-                    self.settings.set("game_session_history", hist[-30:])
-            self._game_session_start_ts = 0.0
-            self._game_peak_cpu_c = 0.0
-            self._game_peak_gpu_c = 0.0
-            self._game_power_sum_w = 0.0
-            self._game_power_samples = 0
+            if not was_rule_exec:
+                session_summary = self._finalize_game_session_history(finished_game)
+            else:
+                self._game_session_start_ts = 0.0
+                self._game_peak_cpu_c = 0.0
+                self._game_peak_gpu_c = 0.0
+                self._game_power_sum_w = 0.0
+                self._game_power_samples = 0
 
             ok_restore, extras = self._restore_active_game_side_effects()
-            restore_prof = self.get_platform_profile()
+            restore_prof = (
+                (getattr(self, "_last_restored_profile", None) or self.get_platform_profile())
+                if ok_restore
+                else self.get_platform_profile()
+            )
 
             return {
                 "type": "game_stopped",

@@ -270,6 +270,31 @@ class BatteryTab(QWidget):
         self.cons_row_widget.setVisible(feat.conservation_mode)
         cons_layout.addWidget(self.cons_row_widget)
 
+        # Limite Customizado de Carga (%) para ThinkPad / Kernels com charge_control_end_threshold
+        self.charge_thr_box = QFrame()
+        self.charge_thr_box.setProperty("class", "subBox")
+        ct_l = QHBoxLayout(self.charge_thr_box)
+        ct_l.setContentsMargins(14, 10, 14, 10)
+        ct_l.setSpacing(10)
+        self.lbl_charge_thr = QLabel(f"Limite Máximo de Carga: {self.backend.get_charge_stop_threshold()}%")
+        self.lbl_charge_thr.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100}; font-size: 11px;")
+        ct_l.addWidget(self.lbl_charge_thr)
+        self.slider_charge_thr = QSlider(Qt.Orientation.Horizontal)
+        self.slider_charge_thr.setRange(60, 95)
+        self.slider_charge_thr.setSingleStep(5)
+        self.slider_charge_thr.setPageStep(5)
+        self.slider_charge_thr.setValue(self.backend.get_charge_stop_threshold())
+        self.slider_charge_thr.valueChanged.connect(lambda v: self.lbl_charge_thr.setText(f"Limite Máximo de Carga: {v}%"))
+        ct_l.addWidget(self.slider_charge_thr, stretch=1)
+        self.btn_apply_charge_thr = QPushButton("Aplicar")
+        self.btn_apply_charge_thr.setProperty("class", "secondaryButton")
+        self.btn_apply_charge_thr.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_apply_charge_thr.setFixedHeight(28)
+        self.btn_apply_charge_thr.clicked.connect(self._on_apply_charge_threshold)
+        ct_l.addWidget(self.btn_apply_charge_thr)
+        self.charge_thr_box.setVisible(bool(feat.charge_threshold))
+        cons_layout.addWidget(self.charge_thr_box)
+
         # Carga 100% Única ("Carregar até 100% Só Hoje")
         self.one_time_row_widget = QFrame()
         self.one_time_row_widget.setProperty("class", "subBox")
@@ -808,6 +833,15 @@ class BatteryTab(QWidget):
             self.elec_adv_boxes.append(box)
         return val_lbl
 
+    def _on_apply_charge_threshold(self):
+        pct = self.slider_charge_thr.value()
+        ok, msg = self.backend.set_charge_stop_threshold(pct)
+        if not ok:
+            QMessageBox.warning(self, "Limite de Carga", msg)
+        else:
+            self.conservation_changed.emit(self.backend.get_conservation_mode())
+            self.refresh_display()
+
     def _on_conservation_toggled(self, checked: bool):
         success, msg = self.backend.set_conservation_mode(checked)
         if not success:
@@ -884,9 +918,11 @@ class BatteryTab(QWidget):
             self.sw_bat_temp_alert.blockSignals(True)
             self.sw_bat_temp_alert.setChecked(bool(alert_cfg.get("temp_alert_enabled", True)))
             self.sw_bat_temp_alert.blockSignals(False)
-        self.slider_bat_temp_thr.blockSignals(True)
-        self.slider_bat_temp_thr.setValue(int(alert_cfg.get("temp_alert_c", 42) or 42))
-        self.slider_bat_temp_thr.blockSignals(False)
+        if not self.slider_bat_temp_thr.isSliderDown():
+            thr_val = int(round(alert_cfg.get("temp_threshold_c", 42) or 42))
+            self.slider_bat_temp_thr.blockSignals(True)
+            self.slider_bat_temp_thr.setValue(thr_val)
+            self.slider_bat_temp_thr.blockSignals(False)
 
         bat = self.backend.get_battery_info()
 
@@ -896,6 +932,15 @@ class BatteryTab(QWidget):
             self.toggle_switch.blockSignals(True)
             self.toggle_switch.setChecked(is_active)
             self.toggle_switch.blockSignals(False)
+
+            if hasattr(self, "charge_thr_box"):
+                self.charge_thr_box.setVisible(bool(self.backend.features.charge_threshold))
+                if self.backend.features.charge_threshold and not self.slider_charge_thr.isSliderDown():
+                    thr_pct = self.backend.get_charge_stop_threshold()
+                    self.slider_charge_thr.blockSignals(True)
+                    self.slider_charge_thr.setValue(min(95, max(60, thr_pct)))
+                    self.slider_charge_thr.blockSignals(False)
+                    self.lbl_charge_thr.setText(f"Limite Máximo de Carga: {thr_pct}%")
 
             if is_active:
                 self.cons_status_lbl.setText("ATIVO • Limite de proteção (~80%) habilitado no chip EC.")
@@ -1032,7 +1077,7 @@ class BatteryTab(QWidget):
             return
         st = self.backend.get_one_time_full_charge_status()
         self.one_time_row_widget.setVisible(bool(st["supported"]))
-        if hasattr(self, "combo_one_time_mode"):
+        if hasattr(self, "combo_one_time_mode") and not self.combo_one_time_mode.view().isVisible():
             m_idx = self.combo_one_time_mode.findData(st["mode"])
             if m_idx >= 0:
                 self.combo_one_time_mode.blockSignals(True)

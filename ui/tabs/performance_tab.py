@@ -10,8 +10,8 @@ Focada exclusivamente em:
 import os
 from typing import Dict, List
 from core.qt_compat import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame,
-    QPushButton, QScrollArea, QSlider,
+    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QFrame,
+    QPushButton, QScrollArea, QSlider, QComboBox,
     Qt, Signal, QTimer, QFont, QMessageBox, QPixmap
 )
 from ui.theme_tokens import ThemeTokens
@@ -32,6 +32,7 @@ class PerformanceTab(QWidget):
         self._advanced_mode = self.backend.is_advanced_mode()
         self.gov_buttons: Dict[str, QPushButton] = {}
         self.cooling_mode_buttons: Dict[str, QPushButton] = {}
+        self.profile_fan_combos: Dict[str, QComboBox] = {}
         self._watchdog_seconds = 0
         self._watchdog_timer = QTimer(self)
         self._watchdog_timer.setInterval(1000)
@@ -267,7 +268,7 @@ class PerformanceTab(QWidget):
         fc_lbl_v.addWidget(fc_title)
 
         self.lbl_fan_curve_status = QLabel(
-            "Escolha em 1 clique como a ventoinha deve se comportar:"
+            "Ajuste a ventilação sem alterar seu perfil de desempenho (Silencioso, Equilibrado, Desempenho ou Max-Power):"
         )
         self.lbl_fan_curve_status.setWordWrap(True)
         self.lbl_fan_curve_status.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 10px; border: none;")
@@ -280,14 +281,14 @@ class PerformanceTab(QWidget):
         fc_top.addWidget(self.sw_custom_fan)
         fan_ctrl_layout.addLayout(fc_top)
 
-        # Botões fáceis de 1 clique (visíveis tanto no Básico quanto no Avançado)
+        # Botões fáceis de 1 clique (independentes do perfil de desempenho!)
         quick_cool_row = QHBoxLayout()
         quick_cool_row.setSpacing(8)
         cool_modes = [
-            ("quiet", "Silencioso", "Prioriza silêncio e 0 RPM em uso leve"),
-            ("auto", "Automático", "Curva equilibrada padrão do notebook"),
-            ("cool", "Mais Frio", "Adianta a ventoinha para manter CPU e GPU mais frias"),
-            ("max", "Turbo Máximo", "Rotação e refrigeração máximas para jogos pesados"),
+            ("quiet", "Curva Silenciosa", "Curva PWM silenciosa (disponível em controle PWM contínuo)"),
+            ("auto", "Automático (EC)", "O firmware ajusta as ventoinhas automaticamente conforme o perfil ativo"),
+            ("cool", "Mais Frio (WMI)", "Reduz o limite térmico alvo (CPU/GPU) para acelerar a ventoinha mais cedo"),
+            ("max", "Turbo Máximo", "Força rotação máxima (~5500 RPM) no perfil atual sem trocar o perfil"),
         ]
         for cm_id, cm_label, cm_tip in cool_modes:
             btn_cm = QPushButton(cm_label)
@@ -299,6 +300,77 @@ class PerformanceTab(QWidget):
             quick_cool_row.addWidget(btn_cm, stretch=1)
             self.cooling_mode_buttons[cm_id] = btn_cm
         fan_ctrl_layout.addLayout(quick_cool_row)
+
+        # Ventilação por Perfil (o usuário escolhe o modo de ventoinha para cada perfil!)
+        self.profile_fan_box = QFrame()
+        self.profile_fan_box.setStyleSheet(f"""
+            QFrame {{
+                background-color: {ThemeTokens.BG_SURFACE_DEEP};
+                border: 1px solid {ThemeTokens.BORDER_DEFAULT};
+                border-radius: 7px;
+            }}
+        """)
+        pf_v = QVBoxLayout(self.profile_fan_box)
+        pf_v.setContentsMargins(12, 10, 12, 10)
+        pf_v.setSpacing(8)
+
+        pf_title = QLabel("Ventilação Padrão por Perfil de Desempenho")
+        pf_title.setFont(QFont(ThemeTokens.FONT_NAME, 9, QFont.Weight.DemiBold))
+        pf_title.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100}; border: none;")
+        pf_v.addWidget(pf_title)
+
+        pf_desc = QLabel(
+            "Escolha qual ventilação entra automaticamente ao trocar de perfil (padrão: Automático do EC em todos)."
+        )
+        pf_desc.setWordWrap(True)
+        pf_desc.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 10px; border: none;")
+        pf_v.addWidget(pf_desc)
+
+        pf_grid = QGridLayout()
+        pf_grid.setContentsMargins(0, 2, 0, 0)
+        pf_grid.setHorizontalSpacing(14)
+        pf_grid.setVerticalSpacing(6)
+
+        supported_profs = self.backend.get_supported_canonical_profiles()
+        saved_pf_modes = self.backend.get_profile_fan_modes()
+        prof_ui_list = [
+            ("low-power", "Silencioso"),
+            ("balanced", "Equilibrado"),
+            ("performance", "Desempenho"),
+            ("max-power", "Max-Power"),
+        ]
+        pf_pos = 0
+        has_cont_for_pf = bool(feat.fan_control and self.backend.has_continuous_fan_control())
+        for pid, pname in prof_ui_list:
+            if supported_profs and pid not in supported_profs:
+                continue
+            cell = QWidget()
+            cl = QHBoxLayout(cell)
+            cl.setContentsMargins(0, 0, 0, 0)
+            cl.setSpacing(8)
+            lbl = QLabel(f"{pname}:")
+            lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_80}; font-size: 10px; min-width: 78px; border: none;")
+            cl.addWidget(lbl)
+
+            cb = QComboBox()
+            cb.setFixedHeight(26)
+            cb.addItem("Automático (EC)", "auto")
+            if feat.fan_control:
+                cb.addItem("Turbo Máximo (~5500 RPM)", "max")
+            if has_cont_for_pf:
+                cb.addItem("Curva Customizada", "curve")
+            cur_m = saved_pf_modes.get(pid, "auto")
+            idx_m = cb.findData(cur_m)
+            cb.setCurrentIndex(idx_m if idx_m >= 0 else 0)
+            cb.currentIndexChanged.connect(lambda _i, p=pid, combo=cb: self._on_profile_fan_mode_changed(p, combo))
+            cl.addWidget(cb, stretch=1)
+            self.profile_fan_combos[pid] = cb
+            pf_grid.addWidget(cell, pf_pos // 2, pf_pos % 2)
+            pf_pos += 1
+
+        pf_v.addLayout(pf_grid)
+        self.profile_fan_box.setVisible(bool(feat.platform_profile and feat.fan_control and self.profile_fan_combos))
+        fan_ctrl_layout.addWidget(self.profile_fan_box)
 
         # Controle Manual / Direto (contínuo 25%..100% quando hwmon PWM existir;
         # Boost Direto ~5600 RPM <-> Auto EC em modelos com boost binário via VPC2004/fan_mode)
@@ -344,7 +416,7 @@ class PerformanceTab(QWidget):
         self.btn_apply_manual_fan.setVisible(has_cont_fan)
         man_row.addWidget(self.btn_apply_manual_fan)
 
-        self.btn_boost_max_fan = QPushButton("Forçar Turbo (~5600 RPM)")
+        self.btn_boost_max_fan = QPushButton("Forçar Turbo (~5500 RPM)")
         self.btn_boost_max_fan.setProperty("class", "primaryButton")
         self.btn_boost_max_fan.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_boost_max_fan.setFixedHeight(28)
@@ -352,7 +424,7 @@ class PerformanceTab(QWidget):
         self.btn_boost_max_fan.setVisible(not has_cont_fan)
         man_row.addWidget(self.btn_boost_max_fan)
 
-        self.btn_auto_manual_fan = QPushButton("Auto EC")
+        self.btn_auto_manual_fan = QPushButton("Voltar p/ Auto EC")
         self.btn_auto_manual_fan.setProperty("class", "secondaryButton")
         self.btn_auto_manual_fan.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_auto_manual_fan.setFixedHeight(28)
@@ -363,7 +435,7 @@ class PerformanceTab(QWidget):
         hint_text = (
             "Proteção térmica automática ativa acima de 78°C."
             if has_cont_fan
-            else "Este modelo usa curvas térmicas automáticas do EC no dia a dia + Modo Turbo Máximo (~5600 RPM contínuo via VPC2004)."
+            else "Dica: Forçar Turbo acelera a ventoinha ao máximo (~5500 RPM) mantendo seu perfil de desempenho atual intacto."
         )
         self.lbl_manual_fan_hint = QLabel(hint_text)
         self.lbl_manual_fan_hint.setWordWrap(True)
@@ -819,6 +891,18 @@ class PerformanceTab(QWidget):
         self.fan_status_badge.setVisible(has_cool)
         self.tdp_badge.setVisible(bool(adv and feat.custom_tdp))
         self.fan_ctrl_box.setVisible(has_cool)
+        if "quiet" in self.cooling_mode_buttons:
+            self.cooling_mode_buttons["quiet"].setVisible(bool(has_cont_fan))
+        if "cool" in self.cooling_mode_buttons:
+            self.cooling_mode_buttons["cool"].setVisible(
+                bool(has_cont_fan or (adv and (feat.wmi_cpu_temp or feat.wmi_gpu_temp)))
+            )
+        if "auto" in self.cooling_mode_buttons:
+            self.cooling_mode_buttons["auto"].setVisible(True)
+        if "max" in self.cooling_mode_buttons:
+            self.cooling_mode_buttons["max"].setVisible(bool(feat.fan_control or feat.max_power_profile))
+        if hasattr(self, "profile_fan_box"):
+            self.profile_fan_box.setVisible(bool(feat.platform_profile and feat.fan_control and self.profile_fan_combos))
         self.manual_fan_box.setVisible(bool(feat.fan_control))
         if hasattr(self, "slider_manual_fan"):
             self.slider_manual_fan.setVisible(has_cont_fan)
@@ -837,11 +921,11 @@ class PerformanceTab(QWidget):
 
         if has_cool:
             if adv and has_cont_fan:
-                self.lbl_fan_curve_status.setText("Escolha um modo rápido, defina a velocidade manual ou ajuste a curva PWM.")
+                self.lbl_fan_curve_status.setText("Escolha um modo de ventilação (sem trocar o perfil), velocidade manual ou curva PWM.")
             elif adv and (feat.wmi_cpu_temp or feat.wmi_gpu_temp):
-                self.lbl_fan_curve_status.setText("Escolha um modo rápido 1-clique ou ajuste os alvos térmicos WMI do EC.")
+                self.lbl_fan_curve_status.setText("Ventilação independente do perfil • No Modo Avançado você também pode ajustar os alvos térmicos WMI.")
             else:
-                self.lbl_fan_curve_status.setText("Escolha em 1 clique como a ventoinha deve se comportar:")
+                self.lbl_fan_curve_status.setText("Ajuste a ventilação sem alterar seu perfil de desempenho (cada perfil começa no Automático):")
 
         has_cpu_uv = feat.cpu_undervolt
         has_gpu_off = feat.wmi_gpu_ac_offset
@@ -849,21 +933,49 @@ class PerformanceTab(QWidget):
         self.basic_hint_card.setVisible(not adv)
 
     # =========================================================================
-    # Métodos de Ventilação Rápida, Alvos WMI e Curva PWM (EC)
+    # Métodos de Ventilação Rápida, Ventilação por Perfil, Alvos WMI e Curva PWM
     # =========================================================================
+    def _on_profile_fan_mode_changed(self, profile_id: str, combo: QComboBox):
+        mode = str(combo.currentData() or "auto")
+        ok, msg = self.backend.set_profile_fan_mode(profile_id, mode, apply_if_active=True)
+        self.lbl_fan_curve_status.setText(msg)
+        if ok:
+            self.refresh_profile_state()
+            self.cooling_changed.emit(self.backend.get_active_cooling_preset(), msg)
+        else:
+            QMessageBox.warning(self, "Ventilação por Perfil", msg)
+
     def _on_quick_cooling_selected(self, preset_id: str):
         ok, msg = self.backend.apply_cooling_preset(preset_id)
         self.lbl_fan_curve_status.setText(msg)
         if ok:
             if self.backend.features.fan_control:
-                curve_on = bool(self.backend.get_custom_fan_curve().get("enabled", False))
+                curve_cfg = self.backend.get_custom_fan_curve()
+                curve_on = bool(curve_cfg.get("enabled", False))
                 self.sw_custom_fan.blockSignals(True)
                 self.sw_custom_fan.setChecked(curve_on)
                 self.sw_custom_fan.blockSignals(False)
+                self.fan_curve_widget.set_custom_curve(curve_cfg.get("points", []), curve_on)
                 if preset_id == "max":
                     self.slider_manual_fan.blockSignals(True)
                     self.slider_manual_fan.setValue(100)
                     self.slider_manual_fan.blockSignals(False)
+            if preset_id == "cool" and (
+                self.backend.features.wmi_cpu_temp or self.backend.features.wmi_gpu_temp
+            ):
+                wmi_bounds = self.backend.get_wmi_thermal_bounds()
+                if self.backend.features.wmi_cpu_temp and "cpu_temp" in wmi_bounds and hasattr(self, "slider_wmi_cpu_temp"):
+                    _, _, cpu_cur = wmi_bounds["cpu_temp"]
+                    self.slider_wmi_cpu_temp.blockSignals(True)
+                    self.slider_wmi_cpu_temp.setValue(int(cpu_cur))
+                    self.slider_wmi_cpu_temp.blockSignals(False)
+                    self.lbl_wmi_cpu_temp.setText(f"Alvo CPU: {int(cpu_cur)}°C")
+                if self.backend.features.wmi_gpu_temp and "gpu_temp" in wmi_bounds and hasattr(self, "slider_wmi_gpu_temp"):
+                    _, _, gpu_cur = wmi_bounds["gpu_temp"]
+                    self.slider_wmi_gpu_temp.blockSignals(True)
+                    self.slider_wmi_gpu_temp.setValue(int(gpu_cur))
+                    self.slider_wmi_gpu_temp.blockSignals(False)
+                    self.lbl_wmi_gpu_temp.setText(f"Alvo GPU: {int(gpu_cur)}°C")
             self.refresh_profile_state()
             self.cooling_changed.emit(preset_id, msg)
         else:
@@ -878,9 +990,11 @@ class PerformanceTab(QWidget):
         ok, msg = self.backend.set_manual_fan_speed(True, pct)
         self.lbl_fan_curve_status.setText(msg)
         if ok:
+            curve_cfg = self.backend.get_custom_fan_curve()
             self.sw_custom_fan.blockSignals(True)
             self.sw_custom_fan.setChecked(False)
             self.sw_custom_fan.blockSignals(False)
+            self.fan_curve_widget.set_custom_curve(curve_cfg.get("points", []), False)
             self.refresh_profile_state()
             self.cooling_changed.emit("max" if pct >= 90 else "custom", msg)
         else:
@@ -1162,6 +1276,44 @@ class PerformanceTab(QWidget):
         self.turbo_switch.blockSignals(False)
 
         self.tdp_badge.setText(f"PL1: {cpu.pl1_w}W | PL2: {cpu.pl2_w}W")
+        if self.backend.features.custom_tdp and hasattr(self, "slider_pl1") and hasattr(self, "slider_pl2"):
+            if not self.slider_pl1.isSliderDown() and not self.slider_pl2.isSliderDown():
+                cl_pl1 = max(self.slider_pl1.minimum(), min(self.slider_pl1.maximum(), int(cpu.pl1_w)))
+                cl_pl2 = max(self.slider_pl2.minimum(), min(self.slider_pl2.maximum(), int(cpu.pl2_w)))
+                if self.slider_pl1.value() != cl_pl1:
+                    self.slider_pl1.blockSignals(True)
+                    self.slider_pl1.setValue(cl_pl1)
+                    self.slider_pl1.blockSignals(False)
+                    self.lbl_pl1_title.setText(f"PL1 • Potência Sustentada: {cl_pl1} W")
+                if self.slider_pl2.value() != cl_pl2:
+                    self.slider_pl2.blockSignals(True)
+                    self.slider_pl2.setValue(cl_pl2)
+                    self.slider_pl2.blockSignals(False)
+                    self.lbl_pl2_title.setText(f"PL2 • Potência de Pico: {cl_pl2} W")
+
+        if self.profile_fan_combos:
+            pf_modes = self.backend.get_profile_fan_modes()
+            for pid, cb in self.profile_fan_combos.items():
+                if not cb.view().isVisible():
+                    want = pf_modes.get(pid, "auto")
+                    idx_w = cb.findData(want)
+                    if idx_w >= 0 and cb.currentIndex() != idx_w:
+                        cb.blockSignals(True)
+                        cb.setCurrentIndex(idx_w)
+                        cb.blockSignals(False)
+        if self.backend.features.fan_control and hasattr(self, "sw_custom_fan"):
+            curve_cfg = self.backend.get_custom_fan_curve()
+            curve_on = bool(curve_cfg.get("enabled", False))
+            if self.sw_custom_fan.isChecked() != curve_on:
+                self.sw_custom_fan.blockSignals(True)
+                self.sw_custom_fan.setChecked(curve_on)
+                self.sw_custom_fan.blockSignals(False)
+            if getattr(self.fan_curve_widget, "_drag_index", -1) < 0:
+                if (
+                    bool(getattr(self.fan_curve_widget, "custom_enabled", False)) != curve_on
+                    or self.fan_curve_widget.get_custom_points() != curve_cfg.get("points", [])
+                ):
+                    self.fan_curve_widget.set_custom_curve(curve_cfg.get("points", []), curve_on)
         self.fan_curve_widget.update_state(active_prof, cpu.temperature_c, fan.rpm, fan.second_rpm)
 
         self._last_live_rpm = int(fan.rpm or 0)

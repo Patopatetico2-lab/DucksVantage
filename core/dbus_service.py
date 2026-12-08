@@ -61,6 +61,11 @@ class DucksvantageCommandRouter:
                 "one_time_full_charge": self.backend.get_one_time_full_charge_status()["active"],
             },
             "display": {"available": ref.available, "hz": ref.current_hz, "vrr": ref.vrr_policy},
+            "presets": [
+                {"id": str(p.get("id", "")), "name": str(p.get("name", ""))}
+                for p in self.backend.get_user_presets()
+                if p.get("id") and p.get("name")
+            ],
         }
 
     def execute_command(self, cmd_id: str) -> Tuple[bool, str]:
@@ -257,6 +262,11 @@ if HAS_DBUS_SERVICE:
             super().__init__(bus_name_obj, DBUS_CONTROL_PATH)
             self.router = router
 
+        @dbus.service.signal(DBUS_CONTROL_IFACE, signature="s")
+        def StatusChanged(self, status_json: str):
+            """Notifica clientes D-Bus (Plasmoid, scripts, barras) quando perfil/eco/Hz mudam."""
+            pass
+
         @dbus.service.method(DBUS_CONTROL_IFACE, in_signature="", out_signature="s")
         def GetStatusJson(self) -> str:
             return json.dumps(self.router.get_status_dict(), ensure_ascii=False)
@@ -322,6 +332,7 @@ class DucksvantageDBusService:
         self._bus_name = None
         self._ctrl_obj = None
         self._krunner_obj = None
+        self._sleep_match = None
 
     def start(self) -> bool:
         plat = (os.environ.get("QT_QPA_PLATFORM") or "").lower()
@@ -336,12 +347,34 @@ class DucksvantageDBusService:
             self._ctrl_obj = _ControlDBusObject(self._bus_name, self.router)
             self._krunner_obj = _KRunnerDBusObject(self._bus_name, self.router)
             self.active = True
+            try:
+                sys_bus = dbus.SystemBus()
+                self._sleep_match = sys_bus.add_signal_receiver(
+                    self._on_prepare_for_sleep,
+                    signal_name="PrepareForSleep",
+                    dbus_interface="org.freedesktop.login1.Manager",
+                    bus_name="org.freedesktop.login1",
+                    path="/org/freedesktop/login1",
+                )
+            except Exception:
+                self._sleep_match = None
             return True
         except Exception:
             self.active = False
             return False
 
+    def _on_prepare_for_sleep(self, sleeping: bool) -> None:
+        """Notifica a UI quando o notebook volta da suspensão (sleeping=False)."""
+        if not bool(sleeping):
+            self.router._notify_ui("resumed", {})
+
     def stop(self) -> None:
+        if self._sleep_match is not None:
+            try:
+                self._sleep_match.remove()
+            except Exception:
+                pass
+            self._sleep_match = None
         for obj in (self._ctrl_obj, self._krunner_obj):
             if obj is not None:
                 try:
@@ -352,3 +385,79 @@ class DucksvantageDBusService:
         self._krunner_obj = None
         self._bus_name = None
         self.active = False
+
+    def emit_status_changed(self) -> bool:
+        """Emite sinal StatusChanged no barramento D-Bus de sessão se o serviço estiver ativo."""
+        if not self.active or self._ctrl_obj is None:
+            return False
+        try:
+            payload = json.dumps(self.router.get_status_dict(), ensure_ascii=False)
+            self._ctrl_obj.StatusChanged(payload)
+            return True
+        except Exception:
+            return False
+
+
+def format_waybar_payload(status: Dict[str, Any]) -> Dict[str, Any]:
+    """Converte status Ducksvantage para JSON nativo do módulo custom do Waybar."""
+    prof = str(status.get("profile") or "balanced").lower()
+    eco = bool(status.get("eco_mode"))
+    short_map = {
+        "low-power": "SIL",
+        "quiet": "SIL",
+        "balanced": "BAL",
+        "performance": "PERF",
+        "max-power": "MAX",
+        "custom": "CUST",
+    }
+    short = short_map.get(prof, "BAL")
+    cpu = status.get("cpu") or {}
+    gpu = status.get("gpu") or {}
+    bat = status.get("battery") or {}
+    disp = status.get("display") or {}
+
+    cpu_t = float(cpu.get("temp_c") or 0.0)
+    gpu_t = float(gpu.get("temp_c") or 0.0)
+    gpu_avail = bool(gpu.get("available"))
+    gpu_state = str(gpu.get("state") or "D3cold")
+
+    prefix = f"ECO • {short}" if eco else short
+    temp_part = f"{cpu_t:.0f}°C" + (f"/{gpu_t:.0f}°C" if gpu_avail else "")
+    lines = [
+        f"Ducksvantage • {status.get('model') or 'Lenovo'}",
+        f"Perfil: {prof.upper()}" + (" (Modo Viagem)" if eco else ""),
+        f"CPU: {cpu_t:.0f}°C • {float(cpu.get('freq_mhz') or 0):.0f} MHz ({cpu.get('governor') or 'auto'})",
+        f"GPU: {gpu_t:.0f}°C • {float(gpu.get('power_w') or 0):.1f}W" if gpu_avail else f"GPU: {gpu_state}",
+    ]
+    if bat.get("available"):
+        lines.append(f"Bateria: {int(bat.get('percent') or 0)}% ({'AC' if bat.get('ac') else 'BAT'} • {bat.get('status') or ''})")
+    if disp.get("available"):
+        lines.append(f"Tela: {int(disp.get('hz') or 60)} Hz")
+    if status.get("active_game"):
+        lines.append(f"Jogo ativo: {status['active_game']}")
+    lines.append("Clique: perfil | Meio: Hz | Direito: Eco")
+
+    classes = [prof] + (["eco"] if eco else [])
+    return {
+        "text": f"{prefix} {temp_part}",
+        "tooltip": "\n".join(lines),
+        "class": classes,
+        "alt": prof,
+    }
+
+
+def query_dbus_status() -> Optional[Dict[str, Any]]:
+    """Consulta GetStatusJson via D-Bus de sessão sem instanciar HardwareBackend."""
+    if not HAS_DBUS_SERVICE or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        return None
+    try:
+        bus = dbus.SessionBus()
+        if not bus.name_has_owner(DBUS_BUS_NAME):
+            return None
+        obj = bus.get_object(DBUS_BUS_NAME, DBUS_CONTROL_PATH)
+        iface = dbus.Interface(obj, DBUS_CONTROL_IFACE)
+        raw = iface.GetStatusJson()
+        parsed = json.loads(str(raw))
+        return parsed if isinstance(parsed, dict) else None
+    except Exception:
+        return None

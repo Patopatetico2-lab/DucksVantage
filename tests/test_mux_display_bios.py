@@ -267,24 +267,33 @@ HDMI-1 disconnected (normal left inverted right x axis y axis)
         mock_set_rate.return_value = (True, "Ajustado")
         self.backend._last_ac_online = 1  # Estava no AC
 
-        # 1. Desconectar o carregador (Bateria)
+        # 1. Desconectar o carregador (Bateria) -> agenda transição com debounce de 2.5s
         mock_ac.return_value = 0
         mock_get_info.return_value = DisplayRefreshInfo(
             available=True, current_hz=144, available_rates=[60, 144], display_name="eDP-1"
         )
+        events_imm = self.backend.fast_poll_changes()
+        self.assertIsNone(next((e for e in events_imm if e.get("type") == "refresh_rate_changed"), None))
+        self.assertIsNotNone(self.backend._pending_ac_refresh_target)
+        # Simula fim da janela de debounce (2.5s)
+        tgt_hz, _ts, rsn = self.backend._pending_ac_refresh_target
+        self.backend._pending_ac_refresh_target = (tgt_hz, 0.0, rsn)
         events = self.backend.fast_poll_changes()
-        
-        # Deve ter evento de ac_changed e refresh_rate_changed para 60Hz
+
+        # Deve ter evento de refresh_rate_changed para 60Hz após debounce
         ref_ev = next((e for e in events if e.get("type") == "refresh_rate_changed"), None)
         self.assertIsNotNone(ref_ev)
         self.assertEqual(ref_ev.get("hz"), 60)
         self.assertEqual(ref_ev.get("reason"), "battery")
 
-        # 2. Reconectar o carregador (Tomada AC)
+        # 2. Reconectar o carregador (Tomada AC) -> agenda e aplica 144Hz após debounce
         mock_ac.return_value = 1
         mock_get_info.return_value = DisplayRefreshInfo(
             available=True, current_hz=60, available_rates=[60, 144], display_name="eDP-1"
         )
+        self.backend.fast_poll_changes()
+        tgt_hz2, _ts2, rsn2 = self.backend._pending_ac_refresh_target
+        self.backend._pending_ac_refresh_target = (tgt_hz2, 0.0, rsn2)
         events2 = self.backend.fast_poll_changes()
         ref_ev2 = next((e for e in events2 if e.get("type") == "refresh_rate_changed"), None)
         self.assertIsNotNone(ref_ev2)

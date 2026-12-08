@@ -60,14 +60,18 @@ if [ "$EUID" -eq 0 ]; then
     cp "$RULE_SRC" "$RULE_DEST"
     chmod 0644 "$RULE_DEST"
 
-    printf '%s\n' \
-        '# Ducksvantage - Telemetria RPM e controles de ventoinha Lenovo WMI' \
-        'options lenovo_wmi_other expose_all_fans=1 relax_fan_constraint=1' \
-        > /etc/modprobe.d/99-ducksvantage.conf
-    chmod 0644 /etc/modprobe.d/99-ducksvantage.conf
-    if grep -q 'N' /sys/module/lenovo_wmi_other/parameters/expose_all_fans 2>/dev/null; then
-        modprobe -r lenovo_wmi_other 2>/dev/null || true
-        modprobe lenovo_wmi_other expose_all_fans=1 relax_fan_constraint=1 2>/dev/null || true
+    if [ -e /sys/module/lenovo_wmi_other/parameters/expose_all_fans ] || modinfo -p lenovo_wmi_other 2>/dev/null | grep -q expose_all_fans; then
+        printf '%s\n' \
+            '# Ducksvantage - Telemetria RPM e controles de ventoinha Lenovo WMI' \
+            'options lenovo_wmi_other expose_all_fans=1 relax_fan_constraint=1' \
+            > /etc/modprobe.d/99-ducksvantage.conf
+        chmod 0644 /etc/modprobe.d/99-ducksvantage.conf
+        if grep -q 'N' /sys/module/lenovo_wmi_other/parameters/expose_all_fans 2>/dev/null; then
+            modprobe -r lenovo_wmi_other 2>/dev/null || true
+            modprobe lenovo_wmi_other expose_all_fans=1 relax_fan_constraint=1 2>/dev/null || true
+        fi
+    else
+        rm -f /etc/modprobe.d/99-ducksvantage.conf 2>/dev/null || true
     fi
 
     echo "[+] Recarregando o subsistema UDEV..."
@@ -80,19 +84,18 @@ if [ "$EUID" -eq 0 ]; then
     chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/conservation_mode 2>/dev/null || true
     chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/rapid_charge 2>/dev/null || true
     chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/fn_lock 2>/dev/null || true
-    chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/camera_power 2>/dev/null || true
     chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/usb_charging 2>/dev/null || true
     chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/touchpad 2>/dev/null || true
     chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/fan_mode 2>/dev/null || true
     chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/lcd_overdrive 2>/dev/null || true
     chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/gpu_mode 2>/dev/null || true
-    chmod 0666 /sys/class/power_supply/BAT*/charge_types 2>/dev/null || true
+    chmod 0666 /sys/class/power_supply/BAT*/charge_types /sys/class/power_supply/BAT*/charge_control_start_threshold /sys/class/power_supply/BAT*/charge_control_end_threshold 2>/dev/null || true
     chmod 0666 /sys/class/leds/*kbd_backlight*/brightness 2>/dev/null || true
     chmod 0666 /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null || true
     chmod 0666 /sys/devices/system/cpu/cpufreq/boost 2>/dev/null || true
     chmod 0666 /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor 2>/dev/null || true
     chmod 0666 /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference 2>/dev/null || true
-    chmod 0666 /sys/class/powercap/intel-rapl*/constraint_*_power_limit_uw 2>/dev/null || true
+    chmod 0666 /sys/class/powercap/intel-rapl*/constraint_*_power_limit_uw /sys/class/powercap/intel-rapl-mmio*/constraint_*_power_limit_uw 2>/dev/null || true
     chmod 0666 /sys/bus/pci/devices/*/power/control 2>/dev/null || true
     chmod 0666 /sys/class/firmware-attributes/*/attributes/*/current_value 2>/dev/null || true
     chmod 0666 /sys/class/hwmon/hwmon*/pwm* /sys/class/hwmon/hwmon*/fan*_target 2>/dev/null || true

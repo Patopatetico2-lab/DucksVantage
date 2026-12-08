@@ -127,8 +127,8 @@ class EdgeControlItem(QFrame):
         self.sub_label = QLabel(subtitle if supported else "Não suportado")
         self.sub_label.setWordWrap(True)
         self.sub_label.setFont(QFont(ThemeTokens.FONT_NAME, 8))
-        self.sub_label.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_40}; background: transparent;")
-        self.sub_label.setVisible(False)
+        self.sub_label.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; background: transparent;")
+        self.sub_label.setVisible(bool(subtitle and supported))
         text_layout.addWidget(self.sub_label)
 
         layout.addLayout(text_layout, stretch=1)
@@ -150,8 +150,8 @@ class EdgeControlItem(QFrame):
             self.sub_label.setStyleSheet(f"color: {highlight_color}; background: transparent;")
             self.sub_label.setVisible(True)
         else:
-            self.sub_label.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_40}; background: transparent;")
-            self.sub_label.setVisible(False)
+            self.sub_label.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; background: transparent;")
+            self.sub_label.setVisible(bool(text and self.supported))
 
 
 class KeyboardBacklightEdgeItem(QFrame):
@@ -201,8 +201,11 @@ class KeyboardBacklightEdgeItem(QFrame):
         elif self.max_level == 2:
             labels = [("Desl", 0), ("Baixo", 1), ("Alto", 2)]
         else:
-            mid = max(1, self.max_level // 2)
-            labels = [("Desl", 0), ("Baixo", 1), ("Méd", mid), ("Alto", self.max_level)]
+            mid = max(2, self.max_level // 2) if self.max_level >= 3 else 1
+            if mid >= self.max_level:
+                labels = [("Desl", 0), ("Baixo", 1), ("Alto", self.max_level)]
+            else:
+                labels = [("Desl", 0), ("Baixo", 1), ("Méd", mid), ("Alto", self.max_level)]
 
         for text, lvl in labels:
             btn = QPushButton(text)
@@ -254,9 +257,10 @@ class VantageDashboardView(QWidget):
     game_auto_toggled = Signal(bool)
     conservation_toggled = Signal(bool)
     rapid_charge_toggled = Signal(bool)
-    camera_toggled = Signal(bool)
     touchpad_toggled = Signal(bool)
     kbd_backlight_requested = Signal(int)
+    open_diagnostics_requested = Signal()
+    csv_export_requested = Signal()
 
     def __init__(self, backend, parent=None):
         super().__init__(parent)
@@ -413,11 +417,25 @@ class VantageDashboardView(QWidget):
             text_color=ThemeTokens.TEXT_LIGHT_GRAY,
         )
         lc_header.addWidget(self.live_peaks_badge)
+        lc_layout.addLayout(lc_header)
 
-        self.btn_reset_peaks = QPushButton("Zerar")
-        self.btn_reset_peaks.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_reset_peaks.setFixedHeight(22)
-        self.btn_reset_peaks.setStyleSheet(f"""
+        lc_tools = QHBoxLayout()
+        lc_tools.setSpacing(6)
+        self.chart_mode_buttons = {}
+        for mode_id, mode_lbl in (("temp", "°C"), ("power", "W"), ("fan", "RPM")):
+            mb = QPushButton(mode_lbl)
+            mb.setCursor(Qt.CursorShape.PointingHandCursor)
+            mb.setFixedHeight(22)
+            mb.clicked.connect(lambda _c=False, m=mode_id: self._on_chart_mode_selected(m))
+            lc_tools.addWidget(mb)
+            self.chart_mode_buttons[mode_id] = mb
+        lc_tools.addStretch()
+
+        self.btn_export_csv = QPushButton("CSV")
+        self.btn_export_csv.setToolTip("Exportar amostras do gráfico ao vivo para CSV")
+        self.btn_export_csv.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_export_csv.setFixedHeight(22)
+        self.btn_export_csv.setStyleSheet(f"""
             QPushButton {{
                 background-color: {ThemeTokens.BG_CARD_HOVER};
                 color: {ThemeTokens.TEXT_LIGHT_GRAY};
@@ -432,11 +450,19 @@ class VantageDashboardView(QWidget):
                 color: {ThemeTokens.TEXT_WHITE_100};
             }}
         """)
+        self.btn_export_csv.clicked.connect(self.csv_export_requested.emit)
+        lc_tools.addWidget(self.btn_export_csv)
+
+        self.btn_reset_peaks = QPushButton("Zerar")
+        self.btn_reset_peaks.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_reset_peaks.setFixedHeight(22)
+        self.btn_reset_peaks.setStyleSheet(self.btn_export_csv.styleSheet())
         self.btn_reset_peaks.clicked.connect(self._on_reset_thermal_peaks)
-        lc_header.addWidget(self.btn_reset_peaks)
-        lc_layout.addLayout(lc_header)
+        lc_tools.addWidget(self.btn_reset_peaks)
+        lc_layout.addLayout(lc_tools)
 
         self.live_thermal_chart = LiveThermalChart()
+        self._on_chart_mode_selected("temp")
         lc_layout.addWidget(self.live_thermal_chart)
 
         # Divisor + Barra horizontal limpa de sistema (SSD | Fans | GPU | CPU)
@@ -536,19 +562,9 @@ class VantageDashboardView(QWidget):
         self.item_rapid_charge.setVisible(feat.rapid_charge)
         edge_layout.addWidget(self.item_rapid_charge)
 
-        self.item_camera = EdgeControlItem(
-            "edge_camera.svg",
-            "Câmera (Privacidade)",
-            "Obturador eletrônico da webcam.",
-            supported=feat.camera_power,
-        )
-        self.item_camera.toggled.connect(self.camera_toggled.emit)
-        self.item_camera.setVisible(feat.camera_power)
-        edge_layout.addWidget(self.item_camera)
-
         self.item_touchpad = EdgeControlItem(
             "edge_touchpad.svg",
-            "Touchpad",
+            "Bloquear Touchpad",
             "Bloqueia toques acidentais.",
             supported=feat.touchpad_control,
         )
@@ -566,12 +582,22 @@ class VantageDashboardView(QWidget):
 
         any_edge_item = any((
             feat.eco_travel, feat.platform_profile, feat.conservation_mode,
-            feat.rapid_charge, feat.camera_power, feat.touchpad_control,
+            feat.rapid_charge, feat.touchpad_control,
             feat.kbd_backlight,
         ))
         self.edge_card.setVisible(any_edge_item)
 
         edge_layout.addStretch()
+
+        # Botão de acesso rápido para Diagnóstico de Sistema & Jogos
+        self.btn_quick_diag = QPushButton("Verificar Sistema && Jogos")
+        self.btn_quick_diag.setProperty("class", "secondaryButton")
+        self.btn_quick_diag.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_quick_diag.setFixedHeight(32)
+        self.btn_quick_diag.setToolTip("Verifica trava de 20W na GPU, baixo FPS em jogos, temperaturas e sincronização.")
+        self.btn_quick_diag.clicked.connect(self.open_diagnostics_requested.emit)
+        edge_layout.addWidget(self.btn_quick_diag)
+
         main_layout.addWidget(self.edge_card, stretch=35)
 
         scroll.setWidget(container)
@@ -600,11 +626,50 @@ class VantageDashboardView(QWidget):
         row_layout.addLayout(pair)
         return val
 
+    def _on_chart_mode_selected(self, mode_id: str):
+        self.live_thermal_chart.set_metric_mode(mode_id)
+        for mid, btn in self.chart_mode_buttons.items():
+            active = (mid == mode_id)
+            btn.setStyleSheet(
+                f"QPushButton {{ background-color: {ThemeTokens.BG_CARD_ACTIVE if active else ThemeTokens.BG_CARD_HOVER}; "
+                f"color: {ThemeTokens.TEXT_WHITE_100 if active else ThemeTokens.TEXT_LIGHT_GRAY}; "
+                f"border: 1px solid {ThemeTokens.ACCENT_STEEL if active else ThemeTokens.BORDER_DEFAULT}; "
+                f"border-radius: 5px; padding: 1px 8px; font-size: 10px; font-weight: 600; }}"
+            )
+        self._sync_live_peaks_badge()
+
+    def refresh_theme_styles(self):
+        """Atualiza cores inline dos cards do Dashboard quando o tema visual muda."""
+        card_css = f"""
+            QFrame.vantageCard {{
+                background-color: {ThemeTokens.BG_CARD};
+                border: 1px solid {ThemeTokens.BORDER_DEFAULT};
+                border-radius: {ThemeTokens.RADIUS_CARD}px;
+            }}
+        """
+        for card in (self.thermal_card, self.live_chart_card, self.edge_card):
+            card.setStyleSheet(card_css)
+        self.block_max_power.accent_color = ThemeTokens.ACCENT_STEEL
+        for blk in (self.block_quiet, self.block_balanced, self.block_perf, self.block_max_power):
+            blk.update_style()
+        self._on_chart_mode_selected(self.live_thermal_chart.metric_mode)
+        self.item_kbd_backlight.set_level(self.item_kbd_backlight.current_level)
+        self.gauges_card.update()
+
     def _on_reset_thermal_peaks(self):
         self.live_thermal_chart.reset_peaks()
         self._sync_live_peaks_badge()
 
     def _sync_live_peaks_badge(self):
+        mode = self.live_thermal_chart.metric_mode
+        if mode == "power":
+            pk_w = self.live_thermal_chart.peak_power
+            self.live_peaks_badge.setText(f"Pico: {pk_w:.1f}W" if pk_w > 0 else "Pico: --W")
+            return
+        if mode == "fan":
+            pk_r = self.live_thermal_chart.peak_rpm
+            self.live_peaks_badge.setText(f"Pico: {pk_r} RPM" if pk_r > 0 else "Pico: -- RPM")
+            return
         c_pk = self.live_thermal_chart.peak_cpu
         g_pk = self.live_thermal_chart.peak_gpu
         c_str = f"{c_pk:.0f}°C" if c_pk > 0 else "--°C"
@@ -622,7 +687,10 @@ class VantageDashboardView(QWidget):
         # 1. Gauges & Gráfico Térmico ao Vivo + Throttling
         self.gauges_card.update_metrics(cpu, gpu, ram)
         gpu_temp_val = gpu.temperature_c if gpu.available else 0.0
-        self.live_thermal_chart.add_sample(cpu.temperature_c, gpu_temp_val)
+        rapl_w = max(0.0, self.backend._read_rapl_package_watts())
+        total_w = rapl_w + (gpu.power_draw_w if gpu.available else 0.0)
+        max_rpm = max(int(fan.rpm or 0), int(fan.second_rpm or 0))
+        self.live_thermal_chart.add_sample(cpu.temperature_c, gpu_temp_val, total_w, max_rpm)
         self._sync_live_peaks_badge()
 
         if self.backend.features.thermal_throttling and hasattr(self, "throttling_badge"):
@@ -668,17 +736,17 @@ class VantageDashboardView(QWidget):
             fan_txt = f"{fan.rpm}/{fan.second_rpm}"
         elif fan.rpm > 0:
             fan_txt = f"{fan.rpm} RPM"
+        elif "5600" in fan_txt or "Turbo" in fan_txt:
+            fan_txt = "Turbo EC"
         elif "EC" in fan_txt:
             fan_txt = "Auto EC"
-        elif "5600" in fan_txt:
-            fan_txt = "Turbo EC"
         self.lbl_fan_rpm.setText(fan_txt)
         self.lbl_fan_rpm.setToolTip(fan.status_label)
 
         if gpu.available:
-            self.lbl_gpu_state.setText(f"{gpu.runtime_state} {gpu.pstate}")
+            self.lbl_gpu_state.setText(f"Ativa {gpu.pstate}")
         elif self.backend.paths.nvidia_drm_card:
-            self.lbl_gpu_state.setText("D3cold")
+            self.lbl_gpu_state.setText("Repouso")
         else:
             self.lbl_gpu_state.setText("iGPU")
 
@@ -701,8 +769,6 @@ class VantageDashboardView(QWidget):
             self.item_conservation.set_checked(self.backend.get_conservation_mode())
         if self.backend.features.rapid_charge:
             self.item_rapid_charge.set_checked(self.backend.get_rapid_charge())
-        if self.backend.features.camera_power:
-            self.item_camera.set_checked(self.backend.get_camera_power())
         if self.backend.features.touchpad_control:
             self.item_touchpad.set_checked(self.backend.get_touchpad_status())
         if self.backend.features.kbd_backlight:

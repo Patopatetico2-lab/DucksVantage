@@ -2,13 +2,16 @@
 
 import fcntl
 import glob
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
 from core.permissions import PermissionsManager
@@ -177,6 +180,7 @@ class PresetsDiagnosticsRgbMixin:
                         want_curve,
                         target.get("cpu_temp_limit"),
                         target.get("gpu_temp_limit"),
+                        allow_elevation=allow_elevation,
                     )
                     if ok_fc and want_curve:
                         applied_parts.append("Curva EC")
@@ -312,7 +316,10 @@ class PresetsDiagnosticsRgbMixin:
             fan_m = self.get_fan_metrics()
             lines.append(f"- **Platform Profile Ativo:** `{active_prof}` | Nó: `{self.paths.platform_profile or 'N/A'}`")
             lines.append(f"- **Perfis Expostos pelo Kernel:** `{' '.join(choices) or 'N/A'}` (Max-Power={self.features.max_power_profile})")
-            lines.append(f"- **Ventoinhas:** Fan1=`{fan_m.rpm} RPM` | Fan2=`{fan_m.second_rpm} RPM` | Status=`{fan_m.status_label}` (Controle PWM={self.features.fan_control})")
+            lines.append(
+                f"- **Ventoinhas:** Fan1=`{fan_m.rpm} RPM` | Fan2=`{fan_m.second_rpm} RPM` | "
+                f"Status=`{fan_m.status_label}` (Controle PWM={self.has_continuous_fan_control()}, Boost EC={self.has_binary_fan_boost()})"
+            )
         except Exception as e:
             lines.append(f"- *Falha ao coletar térmico:* {e}")
 
@@ -457,6 +464,22 @@ class PresetsDiagnosticsRgbMixin:
     def is_advanced_mode(self) -> bool:
         return self.get_ui_mode() == "advanced"
 
+    def get_ui_theme(self) -> str:
+        t = str(self.settings.get("ui_theme", "obsidian") or "obsidian").strip().lower()
+        return t if t in ("obsidian", "legion_red", "emerald", "high_contrast") else "obsidian"
+
+    def set_ui_theme(self, theme_id: str) -> None:
+        t = str(theme_id or "obsidian").strip().lower()
+        self.settings.set("ui_theme", t if t in ("obsidian", "legion_red", "emerald", "high_contrast") else "obsidian")
+
+    def get_ui_language(self) -> str:
+        lang = str(self.settings.get("ui_language", "pt_BR") or "pt_BR").strip()
+        return lang if lang in ("pt_BR", "en_US") else "pt_BR"
+
+    def set_ui_language(self, lang: str) -> None:
+        clean = str(lang or "pt_BR").strip()
+        self.settings.set("ui_language", clean if clean in ("pt_BR", "en_US") else "pt_BR")
+
     def get_ac_profile(self) -> str:
         raw = str(self.settings.get("ac_profile", "performance") or "performance")
         norm = self.normalize_profile(raw)
@@ -498,7 +521,7 @@ class PresetsDiagnosticsRgbMixin:
         # 1. Sair do Modo Viagem/Economia antes de zerar as chaves pre_eco_*
         if self.get_eco_travel_mode() or bool(self.settings.get("eco_applied_actions")):
             try:
-                self._restore_eco_side_effects(restore_profile=False)
+                self._restore_eco_side_effects(restore_profile=False, allow_elevation=allow_elevation)
             except Exception:
                 pass
 
@@ -598,8 +621,6 @@ class PresetsDiagnosticsRgbMixin:
             self.set_conservation_mode(False, allow_elevation=allow_elevation)
         if self.features.touchpad_control:
             self.set_touchpad_status(False, allow_elevation=allow_elevation)
-        if self.features.camera_power:
-            self.set_camera_power(True, allow_elevation=allow_elevation)
         if self.features.usb_charging:
             self.set_usb_charging(False, allow_elevation=allow_elevation)
         if self.features.usb_wakeup and (
@@ -618,7 +639,9 @@ class PresetsDiagnosticsRgbMixin:
             self.set_lcd_overdrive(False, allow_elevation=allow_elevation)
         if self.features.rgb_keyboard:
             try:
-                self.set_rgb_keyboard_state("static", ["#00d2ff"] * 4, brightness=2, speed=2)
+                self.set_rgb_keyboard_state(
+                    "static", ["#00d2ff"] * 4, brightness=2, speed=2, allow_elevation=allow_elevation
+                )
             except Exception:
                 pass
 
@@ -702,7 +725,7 @@ class PresetsDiagnosticsRgbMixin:
         }
         m_low = (mode or "static").lower().strip()
         effect_byte = mode_map.get(m_low, 0x01)
-        br = 0 if m_low == "off" else max(1, min(2, int(brightness)))
+        br = 0 if m_low == "off" else max(0, min(2, int(brightness)))
         spd = max(1, min(4, int(speed)))
 
         pkt = bytearray(33)
@@ -736,9 +759,69 @@ class PresetsDiagnosticsRgbMixin:
             "brightness": int(self.settings.get("rgb_brightness", 2)),
             "speed": int(self.settings.get("rgb_speed", 2)),
             "zones": [str(z) for z in zones],
+            "sync_profile": bool(self.settings.get("rgb_sync_profile", False)),
+            "off_on_battery": bool(self.settings.get("rgb_off_on_battery", False)),
         }
 
-    def set_rgb_keyboard_state(self, mode: str, zones: List[str], brightness: int = 2, speed: int = 2) -> Tuple[bool, str]:
+    def get_rgb_sync_profile(self) -> bool:
+        return bool(self.settings.get("rgb_sync_profile", False))
+
+    def set_rgb_sync_profile(self, enabled: bool) -> None:
+        self.settings.set("rgb_sync_profile", bool(enabled))
+
+    def get_rgb_off_on_battery(self) -> bool:
+        return bool(self.settings.get("rgb_off_on_battery", False))
+
+    def set_rgb_off_on_battery(self, enabled: bool) -> None:
+        self.settings.set("rgb_off_on_battery", bool(enabled))
+
+    def sync_rgb_with_context(
+        self, profile: Optional[str] = None, ac_online: Optional[bool] = None
+    ) -> Optional[str]:
+        """Sincroniza teclado RGB com bateria (apagar) ou cor do perfil térmico sem sobrescrever preset manual."""
+        if not self.features.rgb_keyboard:
+            return None
+        state = self.get_rgb_keyboard_state()
+        is_ac = (self._get_ac_online() == 1) if ac_online is None else bool(ac_online)
+
+        if state.get("off_on_battery") and not is_ac:
+            ok, msg = self.set_rgb_keyboard_state(
+                "off", state["zones"], 0, state["speed"], allow_elevation=False, persist=False
+            )
+            return msg if ok else None
+
+        if state.get("sync_profile"):
+            prof = self.normalize_profile(profile or self.get_platform_profile())
+            color_map = {
+                "low-power": "#00d2ff",
+                "balanced": "#2ec5eb",
+                "performance": "#ef4444",
+                "max-power": "#9e3dff",
+                "custom": "#a855f7",
+            }
+            col = color_map.get(prof, "#00d2ff")
+            br = max(1, int(state.get("brightness", 2) or 2))
+            ok, msg = self.set_rgb_keyboard_state(
+                "static", [col] * 4, br, state["speed"], allow_elevation=False, persist=False
+            )
+            return msg if ok else None
+
+        if state.get("off_on_battery") and is_ac and state.get("mode") != "off":
+            ok, msg = self.set_rgb_keyboard_state(
+                state["mode"], state["zones"], state["brightness"], state["speed"], allow_elevation=False, persist=False
+            )
+            return msg if ok else None
+        return None
+
+    def set_rgb_keyboard_state(
+        self,
+        mode: str,
+        zones: List[str],
+        brightness: int = 2,
+        speed: int = 2,
+        allow_elevation: bool = True,
+        persist: bool = True,
+    ) -> Tuple[bool, str]:
         """Aplica cores e efeito no teclado RGB 4-zonas (hidraw ITE ou sysfs multicolor)."""
         if not self.features.rgb_keyboard:
             return False, "Teclado RGB 4-Zonas não detectado neste dispositivo."
@@ -773,18 +856,23 @@ class PresetsDiagnosticsRgbMixin:
             mi_path = os.path.join(self.paths.rgb_sysfs_dir, "multi_intensity")
             br_path = os.path.join(self.paths.rgb_sysfs_dir, "brightness")
             r, g, b = (0, 0, 0) if m_low == "off" else self._parse_hex_rgb(safe_zones[0])
-            ok_mi, msg_mi = PermissionsManager.write_sysfs_value(mi_path, f"{r} {g} {b}", allow_elevation=True)
+            ok_mi, msg_mi = PermissionsManager.write_sysfs_value(
+                mi_path, f"{r} {g} {b}", allow_elevation=allow_elevation
+            )
             if not ok_mi:
                 return False, msg_mi
             if os.path.exists(br_path):
-                PermissionsManager.write_sysfs_value(br_path, str(0 if m_low == "off" else br), allow_elevation=True)
+                PermissionsManager.write_sysfs_value(
+                    br_path, str(0 if m_low == "off" else br), allow_elevation=allow_elevation
+                )
         else:
             return False, "Interface de teclado RGB indisponível."
 
-        self.settings.set("rgb_mode", m_low)
-        self.settings.set("rgb_brightness", br)
-        self.settings.set("rgb_speed", spd)
-        self.settings.set("rgb_zones", safe_zones)
+        if persist:
+            self.settings.set("rgb_mode", m_low)
+            self.settings.set("rgb_brightness", br)
+            self.settings.set("rgb_speed", spd)
+            self.settings.set("rgb_zones", safe_zones)
         return True, f"Iluminação RGB aplicada ({m_low.upper()}, brilho {br})."
 
     # =========================================================================
@@ -809,6 +897,140 @@ class PresetsDiagnosticsRgbMixin:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8", errors="ignore"))
 
+    @staticmethod
+    def _is_trusted_github_url(url: str) -> bool:
+        try:
+            parsed = urllib.parse.urlparse(str(url or "").strip())
+            host = (parsed.hostname or "").lower()
+            return parsed.scheme == "https" and (
+                host == "github.com"
+                or host.endswith(".github.com")
+                or host == "githubusercontent.com"
+                or host.endswith(".githubusercontent.com")
+            )
+        except Exception:
+            return False
+
+    def detect_install_type(self) -> str:
+        """Identifica o formato de instalação/distribuição para sugerir o pacote certo na atualização."""
+        if os.environ.get("APPIMAGE", "").strip():
+            return "appimage"
+        repo_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        if os.path.isdir(os.path.join(repo_dir, ".git")):
+            return "git"
+        os_rel = (self._read_file_text("/etc/os-release") or "").lower()
+        if any(tok in os_rel for tok in ("arch", "cachyos", "manjaro", "endeavouros")):
+            return "arch"
+        if any(tok in os_rel for tok in ("debian", "ubuntu", "pop", "mint", "zorin")):
+            return "deb"
+        if any(tok in os_rel for tok in ("fedora", "opensuse", "suse", "rhel", "nobara")):
+            return "rpm"
+        return "source"
+
+    @staticmethod
+    def _select_release_asset(assets: List[Dict[str, Any]], install_type: str) -> Optional[Dict[str, Any]]:
+        """Seleciona o artefato da release compatível com o sistema/instalação atual."""
+        suffix_map = {
+            "appimage": ".appimage",
+            "deb": ".deb",
+            "rpm": ".rpm",
+            "arch": ".pkg.tar.zst",
+        }
+        want = suffix_map.get(install_type)
+        if want:
+            for item in assets:
+                if str(item.get("name", "")).lower().endswith(want):
+                    return item
+        for item in assets:
+            if str(item.get("name", "")).lower().endswith(".appimage"):
+                return item
+        return None
+
+    def download_release_asset(
+        self,
+        url: str,
+        filename: str,
+        sha256_url: str = "",
+        dest_dir: Optional[str] = None,
+        timeout: float = 60.0,
+    ) -> Tuple[bool, str, str]:
+        """Baixa pacote oficial de release do GitHub com gravação atômica e verificação SHA-256 opcional."""
+        if not self._is_trusted_github_url(url):
+            return False, "URL de download rejeitada (permitido apenas GitHub HTTPS).", ""
+        clean_name = os.path.basename(str(filename or "").strip())
+        if not clean_name or clean_name in (".", ".."):
+            return False, "Nome de arquivo inválido para download.", ""
+
+        if dest_dir:
+            target_dir = os.path.abspath(dest_dir)
+        else:
+            dl = os.path.expanduser("~/Downloads")
+            target_dir = dl if os.path.isdir(dl) else os.path.expanduser("~")
+        os.makedirs(target_dir, exist_ok=True)
+        dst_path = os.path.join(target_dir, clean_name)
+
+        expected_sha = ""
+        if sha256_url and self._is_trusted_github_url(sha256_url):
+            try:
+                req_s = urllib.request.Request(sha256_url, headers={"User-Agent": f"Ducksvantage/{APP_VERSION}"})
+                with urllib.request.urlopen(req_s, timeout=min(timeout, 10.0)) as resp_s:
+                    txt_s = resp_s.read().decode("utf-8", errors="ignore")
+                for line in txt_s.splitlines():
+                    parts = line.strip().split()
+                    if len(parts) >= 2 and os.path.basename(parts[-1].lstrip("*")) == clean_name:
+                        expected_sha = parts[0].lower()
+                        break
+            except Exception:
+                expected_sha = ""
+
+        tmp_path = ""
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": f"Ducksvantage/{APP_VERSION}"})
+            fd, tmp_path = tempfile.mkstemp(dir=target_dir, prefix=f".{clean_name}.", suffix=".part")
+            hasher = hashlib.sha256()
+            with os.fdopen(fd, "wb") as out_f, urllib.request.urlopen(req, timeout=timeout) as resp:
+                while True:
+                    chunk = resp.read(65536)
+                    if not chunk:
+                        break
+                    out_f.write(chunk)
+                    hasher.update(chunk)
+            actual_sha = hasher.hexdigest().lower()
+            if expected_sha and actual_sha != expected_sha:
+                os.remove(tmp_path)
+                return False, f"Falha na verificação SHA-256 de {clean_name}. Arquivo descartado.", ""
+            os.replace(tmp_path, dst_path)
+            tmp_path = ""
+            if clean_name.lower().endswith(".appimage"):
+                os.chmod(dst_path, 0o755)
+            sha_note = " (SHA-256 verificado)" if expected_sha else ""
+            return True, f"Download concluído em {dst_path}{sha_note}.", dst_path
+        except Exception as e:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+            return False, f"Falha ao baixar {clean_name}: {e}", ""
+
+    def apply_git_update(self) -> Tuple[bool, str]:
+        """Executa `git pull --ff-only` seguro quando o app roda a partir de um clone Git."""
+        repo_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        if not (shutil.which("git") and os.path.isdir(os.path.join(repo_dir, ".git"))):
+            return False, "Esta instalação não é um clone Git."
+        try:
+            res = subprocess.run(
+                ["git", "-C", repo_dir, "pull", "--ff-only"],
+                capture_output=True, text=True, timeout=25,
+            )
+            if res.returncode == 0:
+                out = (res.stdout or "").strip() or "Repositório atualizado."
+                return True, f"{out}\nReinicie o Ducksvantage para aplicar as novidades."
+            err = (res.stderr or res.stdout or "").strip()
+            return False, f"git pull falhou: {err}"
+        except Exception as e:
+            return False, f"Erro ao executar git pull: {e}"
+
     def check_for_updates(self, timeout: float = 5.0) -> Dict[str, Any]:
         """
         Consulta manualmente atualizações em GITHUB_REPO:
@@ -830,6 +1052,7 @@ class PresetsDiagnosticsRgbMixin:
                 pass
 
         repo_web_url = f"https://github.com/{GITHUB_REPO}"
+        install_type = self.detect_install_type()
         try:
             # 1. Modo Git Clone: comparar SHA do commit local com main
             if local_sha:
@@ -854,11 +1077,17 @@ class PresetsDiagnosticsRgbMixin:
                 return {
                     "ok": True,
                     "up_to_date": up_to_date,
+                    "install_type": "git",
                     "local_version": APP_VERSION,
                     "local_sha": local_sha,
                     "remote_version": APP_VERSION,
                     "remote_sha": remote_sha or "N/A",
                     "remote_message": remote_msg,
+                    "release_notes": str(commit_obj.get("message", "")).strip(),
+                    "release_url": f"{repo_web_url}/commits/main",
+                    "assets": [],
+                    "recommended_asset": None,
+                    "sha256_url": "",
                     "remote_date": remote_date,
                     "url": repo_web_url,
                     "message": status_msg,
@@ -868,6 +1097,10 @@ class PresetsDiagnosticsRgbMixin:
             remote_tag = ""
             remote_date = ""
             remote_msg = ""
+            release_notes = ""
+            release_url = f"{repo_web_url}/releases"
+            parsed_assets: List[Dict[str, Any]] = []
+            sha256_url = ""
             try:
                 rel = self._fetch_github_json(
                     f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
@@ -878,6 +1111,22 @@ class PresetsDiagnosticsRgbMixin:
                     remote_date = str(rel.get("published_at", ""))[:10]
                     rel_name = str(rel.get("name", "") or "").strip()
                     remote_msg = rel_name or f"Release {remote_tag}"
+                    release_notes = str(rel.get("body", "") or "").strip()
+                    release_url = str(rel.get("html_url") or release_url).strip()
+                    raw_assets = rel.get("assets") if isinstance(rel.get("assets"), list) else []
+                    for a in raw_assets:
+                        if not isinstance(a, dict):
+                            continue
+                        a_name = str(a.get("name", "")).strip()
+                        a_url = str(a.get("browser_download_url", "")).strip()
+                        if a_name == "SHA256SUMS.txt" and a_url:
+                            sha256_url = a_url
+                        elif a_name and a_url:
+                            parsed_assets.append({
+                                "name": a_name,
+                                "url": a_url,
+                                "size": int(a.get("size") or 0),
+                            })
             except urllib.error.HTTPError as http_err:
                 if http_err.code != 404:
                     raise
@@ -916,11 +1165,17 @@ class PresetsDiagnosticsRgbMixin:
                 return {
                     "ok": True,
                     "up_to_date": up_to_date,
+                    "install_type": install_type,
                     "local_version": APP_VERSION,
                     "local_sha": "N/A",
                     "remote_version": remote_tag,
                     "remote_sha": remote_tag,
                     "remote_message": remote_msg,
+                    "release_notes": release_notes,
+                    "release_url": release_url,
+                    "assets": parsed_assets,
+                    "recommended_asset": self._select_release_asset(parsed_assets, install_type),
+                    "sha256_url": sha256_url,
                     "remote_date": remote_date,
                     "url": repo_web_url,
                     "message": status_msg,
@@ -939,11 +1194,17 @@ class PresetsDiagnosticsRgbMixin:
             return {
                 "ok": True,
                 "up_to_date": True,
+                "install_type": install_type,
                 "local_version": APP_VERSION,
                 "local_sha": "N/A",
                 "remote_version": f"v{APP_VERSION}",
                 "remote_sha": remote_sha,
                 "remote_message": remote_msg,
+                "release_notes": "",
+                "release_url": repo_web_url,
+                "assets": [],
+                "recommended_asset": None,
+                "sha256_url": "",
                 "remote_date": remote_date,
                 "url": repo_web_url,
                 "message": f"Versão instalada: v{APP_VERSION} (último commit em main: {remote_sha} em {remote_date or 'N/A'}).",
@@ -952,11 +1213,17 @@ class PresetsDiagnosticsRgbMixin:
             return {
                 "ok": False,
                 "up_to_date": None,
+                "install_type": install_type,
                 "local_version": APP_VERSION,
                 "local_sha": local_sha or "N/A",
                 "remote_version": "N/A",
                 "remote_sha": "N/A",
                 "remote_message": "",
+                "release_notes": "",
+                "release_url": repo_web_url,
+                "assets": [],
+                "recommended_asset": None,
+                "sha256_url": "",
                 "remote_date": "",
                 "url": repo_web_url,
                 "message": f"Não foi possível consultar o GitHub ({e}).",

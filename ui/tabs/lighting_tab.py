@@ -13,7 +13,7 @@ from core.qt_compat import (
     Qt, Signal, QFont, QPixmap, QMessageBox, QColor, QColorDialog
 )
 from ui.theme_tokens import ThemeTokens
-from ui.components import StatusBadge, BasicModeHintBar
+from ui.components import StatusBadge, BasicModeHintBar, ToggleSwitch
 
 ICON_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "assets", "icons")
 
@@ -209,6 +209,26 @@ class LightingTab(QWidget):
         act_row.addWidget(self.btn_apply_rgb)
         z_v.addLayout(act_row)
 
+        # Automação RGB (Sincronizar com Perfil Térmico + Apagar na Bateria)
+        rgb_auto_row = QHBoxLayout()
+        rgb_auto_row.setSpacing(14)
+
+        lbl_sync = QLabel("Sincronizar cor com Perfil Térmico (Fn+Q)")
+        lbl_sync.setWordWrap(True)
+        lbl_sync.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 11px;")
+        rgb_auto_row.addWidget(lbl_sync, stretch=1)
+        self.sw_rgb_sync_profile = ToggleSwitch(checked=bool(state.get("sync_profile", False)))
+        self.sw_rgb_sync_profile.toggled.connect(self._on_rgb_auto_toggled)
+        rgb_auto_row.addWidget(self.sw_rgb_sync_profile)
+
+        lbl_bat_off = QLabel("Apagar na bateria")
+        lbl_bat_off.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 11px;")
+        rgb_auto_row.addWidget(lbl_bat_off)
+        self.sw_rgb_off_battery = ToggleSwitch(checked=bool(state.get("off_on_battery", False)))
+        self.sw_rgb_off_battery.toggled.connect(self._on_rgb_auto_toggled)
+        rgb_auto_row.addWidget(self.sw_rgb_off_battery)
+        z_v.addLayout(rgb_auto_row)
+
         c_layout.addWidget(zones_box)
         layout.addWidget(card)
 
@@ -244,7 +264,22 @@ class LightingTab(QWidget):
         self.slider_speed.setValue(spd)
         self.slider_speed.blockSignals(False)
         self.lbl_speed.setText(f"Velocidade: {spd} / 4")
+        if hasattr(self, "sw_rgb_sync_profile"):
+            self.sw_rgb_sync_profile.blockSignals(True)
+            self.sw_rgb_sync_profile.setChecked(bool(state.get("sync_profile", False)))
+            self.sw_rgb_sync_profile.blockSignals(False)
+        if hasattr(self, "sw_rgb_off_battery"):
+            self.sw_rgb_off_battery.blockSignals(True)
+            self.sw_rgb_off_battery.setChecked(bool(state.get("off_on_battery", False)))
+            self.sw_rgb_off_battery.blockSignals(False)
         self._refresh_zone_buttons()
+
+    def _on_rgb_auto_toggled(self, _checked: bool = False):
+        self.backend.set_rgb_sync_profile(self.sw_rgb_sync_profile.isChecked())
+        self.backend.set_rgb_off_on_battery(self.sw_rgb_off_battery.isChecked())
+        msg = self.backend.sync_rgb_with_context()
+        if msg:
+            self.rgb_changed.emit(msg)
 
     def set_advanced_mode(self, advanced: bool):
         """No Modo Básico exibe efeitos, brilho e presets rápidos; no Avançado libera velocidade e 4 zonas HEX."""

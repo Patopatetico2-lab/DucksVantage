@@ -184,7 +184,7 @@ class TestFeatureGating(unittest.TestCase):
             self.assertTrue(dash.item_game_auto.isHidden())
             self.assertTrue(dash.item_conservation.isHidden())
             self.assertTrue(dash.item_rapid_charge.isHidden())
-            self.assertTrue(dash.item_camera.isHidden())
+            self.assertFalse(hasattr(dash, "item_camera"))
             self.assertTrue(dash.item_touchpad.isHidden())
             self.assertTrue(dash.item_kbd_backlight.isHidden())
             self.assertTrue(win.about_tab.fn_lock_row_widget.isHidden())
@@ -240,7 +240,6 @@ class TestFeatureGating(unittest.TestCase):
             conservation_mode=True,
             rapid_charge=False,
             fn_lock=True,
-            camera_power=True,
             usb_charging=False,
             kbd_backlight=False,
             turbo_boost=True,
@@ -307,7 +306,7 @@ class TestFeatureGating(unittest.TestCase):
             self.assertTrue(dash.block_max_power.isHidden())
             # EDGE: visíveis vs ocultos
             self.assertFalse(dash.item_conservation.isHidden())
-            self.assertFalse(dash.item_camera.isHidden())
+            self.assertFalse(hasattr(dash, "item_camera"))
             self.assertFalse(dash.item_touchpad.isHidden())
             self.assertTrue(dash.item_rapid_charge.isHidden())
             self.assertTrue(dash.item_kbd_backlight.isHidden())
@@ -413,7 +412,6 @@ class TestFeatureGating(unittest.TestCase):
             conservation_mode=True,
             rapid_charge=True,
             fn_lock=True,
-            camera_power=True,
             usb_charging=True,
             kbd_backlight=True,
             kbd_max_brightness=2,

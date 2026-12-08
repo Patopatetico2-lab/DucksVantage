@@ -45,6 +45,7 @@ from core.mixins import (
     DisplayMuxBiosMixin,
     PresetsDiagnosticsRgbMixin,
     SmartFeaturesMixin,
+    DiagnosticsHealthMixin,
 )
 from core.mixins.cpu_thermal import (
     UNDERVOLT_CANARY_FILE,
@@ -67,6 +68,7 @@ ACPI_PROFILE_MAP: Dict[str, str] = {
     "power-saver": "low-power",
     "balanced": "balanced",
     "balanced_performance": "balanced",
+    "balanced-performance": "balanced",
     "equilibrado": "balanced",
     "performance": "performance",
     "desempenho": "performance",
@@ -156,6 +158,7 @@ class HardwareBackend(
     DisplayMuxBiosMixin,
     PresetsDiagnosticsRgbMixin,
     SmartFeaturesMixin,
+    DiagnosticsHealthMixin,
 ):
     """Núcleo universal de comunicação direta com o Linux (/sys/, ACPI, DRM, HWMon, RAPL, evdev)."""
 
@@ -181,7 +184,6 @@ class HardwareBackend(
         self._last_ac_online = 1
         self._last_conservation = False
         self._last_fn_lock = False
-        self._last_camera = True
         self._last_kbd_bright = 0
 
         # Estado do Auto-Switching de Jogos e Regras por Aplicativo (App Rules)
@@ -203,6 +205,12 @@ class HardwareBackend(
         self._pre_game_wifi_ps: Optional[bool] = None
         self._game_locked_touchpad: bool = False
         self._undervolt_active_in_hw: bool = False
+        self._tdp_backend: str = "none"
+        self._low_bat_eco_triggered: bool = False
+        self._quiet_hours_active: bool = False
+        self._pre_quiet_profile: Optional[str] = None
+        self._pre_quiet_rgb_state: Optional[Dict[str, Any]] = None
+        self._active_rule_post_cmd: str = ""
         self._game_session_start_ts: float = 0.0
         self._game_peak_cpu_c: float = 0.0
         self._game_peak_gpu_c: float = 0.0
@@ -235,6 +243,8 @@ class HardwareBackend(
         self._fan_fullspeed_path: Optional[str] = None
         self._fan_override_applied_by_app: bool = False
         self._last_vpc_boost_pulse_ts: float = 0.0
+        self._last_ec_fan_mode: int = -1
+        self._pending_ac_refresh_target: Optional[Tuple[int, float, str]] = None
         self._boot_rapl_limits_uw: Optional[Tuple[int, int]] = None
 
         # Estado de Alertas Inteligentes da Bateria
@@ -287,8 +297,12 @@ class HardwareBackend(
         self._last_ac_online = self._get_ac_online()
         self._last_conservation = self.get_conservation_mode()
         self._last_fn_lock = self.get_fn_lock()
-        self._last_camera = self.get_camera_power()
         self._last_kbd_bright = self.get_kbd_backlight()
+        self._last_ec_fan_mode = (
+            self._read_file_int(self.paths.fan_mode, default=-1)
+            if self.paths.fan_mode and os.path.exists(self.paths.fan_mode)
+            else -1
+        )
 
         # Registrar snapshot de saúde da bateria no histórico
         self.record_battery_snapshot()
@@ -378,16 +392,19 @@ class HardwareBackend(
         pp_dirs = sorted(glob.glob("/sys/class/platform-profile/platform-profile-*"))
         chosen_pp = None
         chosen_pp_name = ""
+        chosen_is_lenovo = False
         for pp_dir in pp_dirs:
             prof_p = os.path.join(pp_dir, "profile")
             if not os.path.exists(prof_p):
                 continue
             self._platform_profile_paths.append(prof_p)
             pp_name = (self._read_file_text(os.path.join(pp_dir, "name")) or "").lower()
-            if any(k in pp_name for k in ("lenovo", "ideapad", "legion", "thinkpad", "gamezone")):
-                if chosen_pp is None:
+            is_lenovo = any(k in pp_name for k in ("lenovo", "ideapad", "legion", "thinkpad", "gamezone"))
+            if is_lenovo:
+                if not chosen_is_lenovo:
                     chosen_pp = pp_dir
                     chosen_pp_name = pp_name
+                    chosen_is_lenovo = True
             elif chosen_pp is None:
                 chosen_pp = pp_dir
                 chosen_pp_name = pp_name
@@ -432,7 +449,7 @@ class HardwareBackend(
                 self.paths.ideapad_dir = vdir
                 break
 
-        extra_acpi_dirs = [d for d in (self.paths.ideapad_dir, "/sys/devices/platform/PNP0C09:00") if d and os.path.isdir(d)]
+        extra_acpi_dirs = [d for d in (self.paths.ideapad_dir, "/sys/devices/platform/PNP0C09:00", "/sys/devices/platform/thinkpad_acpi") if d and os.path.isdir(d)]
         extra_acpi_dirs.extend(sorted(glob.glob("/sys/bus/platform/drivers/legion_laptop/*")))
 
         for idir in extra_acpi_dirs:
@@ -452,12 +469,6 @@ class HardwareBackend(
                 if os.path.exists(fn):
                     self.paths.fn_lock = fn
                     self.features.fn_lock = True
-
-            if not self.paths.camera_power:
-                cam = os.path.join(idir, "camera_power")
-                if os.path.exists(cam):
-                    self.paths.camera_power = cam
-                    self.features.camera_power = True
 
             if not self.paths.usb_charging:
                 usb = os.path.join(idir, "usb_charging")
@@ -513,12 +524,14 @@ class HardwareBackend(
             self.features.cpu_governor = (len(avail_govs) > 1) if self.paths.cpu_available_governors else True
 
         # Intel RAPL PL1 (long_term) e PL2 (short_term)
+        self._tdp_backend = "none"
         p_pl1 = "/sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw"
         p_pl2 = "/sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw"
         if os.path.exists(p_pl1) and os.path.exists(p_pl2):
             self.paths.rapl_pl1 = p_pl1
             self.paths.rapl_pl2 = p_pl2
             self.features.custom_tdp = True
+            self._tdp_backend = "rapl"
             if getattr(self, "_boot_rapl_limits_uw", None) is None:
                 b1 = self._read_file_int(p_pl1, 45_000_000)
                 b2 = self._read_file_int(p_pl2, 70_000_000)
@@ -545,6 +558,16 @@ class HardwareBackend(
                 )
                 break
 
+        # Fallback TDP unificado para AMD Ryzen (lenovo-wmi PPT ou ryzenadj)
+        if not self.features.custom_tdp and self.get_cpu_vendor() == "AMD":
+            wmi_dir = self.paths.lenovo_wmi_attr_dir
+            if wmi_dir and os.path.exists(os.path.join(wmi_dir, "ppt_pl1_spl", "current_value")) and os.path.exists(os.path.join(wmi_dir, "ppt_pl2_sppt", "current_value")):
+                self.features.custom_tdp = True
+                self._tdp_backend = "wmi-ppt"
+            elif shutil.which("ryzenadj"):
+                self.features.custom_tdp = True
+                self._tdp_backend = "ryzenadj"
+
         # 5. Sensores HWMon (CPU Intel/AMD, NVMe, DDR5 RAM, Ventoinhas e PWM)
         self._scan_hwmon()
         self.features.fan_control = bool(
@@ -555,15 +578,25 @@ class HardwareBackend(
             or self.paths.fan_mode
         )
 
-        # 6. Bateria e Fonte AC (/sys/class/power_supply/)
-        for bat_cand in sorted(glob.glob("/sys/class/power_supply/BAT*")):
-            if os.path.isdir(bat_cand):
-                self.paths.battery_dir = bat_cand
-                self.features.battery = True
-                ct = os.path.join(bat_cand, "charge_types")
-                if os.path.exists(ct):
-                    self.paths.charge_types = ct
-                break
+        # 6. Bateria e Fonte AC (/sys/class/power_supply/BAT*) — suporta múltiplas baterias e ThinkPad thresholds
+        bat_dirs = [d for d in sorted(glob.glob("/sys/class/power_supply/BAT*")) if os.path.isdir(d)]
+        self.paths.extra_battery_dirs = bat_dirs
+        if bat_dirs:
+            bat_cand = bat_dirs[0]
+            self.paths.battery_dir = bat_cand
+            self.features.battery = True
+            ct = os.path.join(bat_cand, "charge_types")
+            if os.path.exists(ct):
+                self.paths.charge_types = ct
+            end_thr = os.path.join(bat_cand, "charge_control_end_threshold")
+            start_thr = os.path.join(bat_cand, "charge_control_start_threshold")
+            if os.path.exists(end_thr):
+                self.paths.charge_end_threshold = end_thr
+                self.features.charge_threshold = True
+                if not self.paths.conservation_mode:
+                    self.features.conservation_mode = True
+            if os.path.exists(start_thr):
+                self.paths.charge_start_threshold = start_thr
 
         has_fast_charge_type = False
         if self.paths.charge_types:
@@ -581,6 +614,7 @@ class HardwareBackend(
         # 7. Placas Gráficas (DRM + NVIDIA NVML / nvidia-smi + PCI Runtime Power Management)
         self._scan_gpus()
         self.features.gpu_telemetry = bool(self.nvidia_available or self.paths.igpu_drm_card)
+        self.features.gpu_power_limit = bool(self.nvidia_available and (self._nvml_initialized or shutil.which("nvidia-smi")))
 
         # 8. DMI, BIOS e Identificação Dinâmica da Linha Lenovo
         self._scan_system_info()
@@ -695,9 +729,18 @@ class HardwareBackend(
             self.features.touchpad_control = False
             return
 
-        desktop = (os.environ.get("XDG_CURRENT_DESKTOP") or os.environ.get("DESKTOP_SESSION") or "").lower()
+        desktop = (
+            os.environ.get("XDG_CURRENT_DESKTOP")
+            or os.environ.get("XDG_SESSION_DESKTOP")
+            or os.environ.get("DESKTOP_SESSION")
+            or ""
+        ).lower()
+        is_wayland = bool(
+            os.environ.get("WAYLAND_DISPLAY")
+            or "wayland" in (os.environ.get("XDG_SESSION_TYPE") or "").lower()
+        )
         has_kde = bool(shutil.which("qdbus6") or shutil.which("qdbus")) and ("kde" in desktop or "plasma" in desktop or not desktop)
-        has_x11 = bool(shutil.which("xinput") and os.environ.get("DISPLAY"))
+        has_x11 = bool(shutil.which("xinput") and os.environ.get("DISPLAY") and not is_wayland)
         has_gnome = bool(shutil.which("gsettings") and "gnome" in desktop)
         self.features.touchpad_control = bool(has_kde or has_x11 or has_gnome)
 
@@ -767,8 +810,6 @@ class HardwareBackend(
             caps.append({"name": "Carregamento Rápido", "detail": "Rapid Charge / Fast"})
         if f.fn_lock:
             caps.append({"name": "Trava de Teclas Fn", "detail": "Fn-Lock ACPI"})
-        if f.camera_power:
-            caps.append({"name": "Obturador da Câmera", "detail": "Privacy E-Shutter"})
         if f.usb_charging:
             caps.append({"name": "Always-On USB", "detail": "Carga USB em repouso"})
         if f.kbd_backlight:
@@ -784,7 +825,12 @@ class HardwareBackend(
         if f.custom_tdp:
             caps.append({"name": "Custom TDP (RAPL)", "detail": "Controle PL1 / PL2"})
         if f.fan_control:
-            caps.append({"name": "Curva de Ventoinhas", "detail": "Controle EC / PWM"})
+            fan_detail = (
+                "Boost Máximo EC (VPC2004)"
+                if self.has_binary_fan_boost()
+                else "Controle EC / PWM"
+            )
+            caps.append({"name": "Curva de Ventoinhas", "detail": fan_detail})
         if f.cpu_undervolt or f.wmi_gpu_ac_offset:
             uv_parts = []
             if f.cpu_undervolt:
@@ -838,17 +884,19 @@ class HardwareBackend(
             "dell_smm",
             "yogafan",
         )
+        cpu_temp_ranked: List[Tuple[int, int, str]] = []
         fan1_ranked: List[Tuple[int, int, str]] = []
         fan2_ranked: List[Tuple[int, int, str]] = []
 
         for idx, hdir in enumerate(hwmon_dirs):
             name = (self._read_file_text(os.path.join(hdir, "name")) or "").lower()
 
-            # Temperatura da CPU
-            if any(k in name for k in cpu_sensor_names) and not self.paths.cpu_temp_input:
+            # Temperatura da CPU (ranqueada por prioridade para coretemp/k10temp vencerem acpitz)
+            cpu_prio = next((i for i, k in enumerate(cpu_sensor_names) if k in name), -1)
+            if cpu_prio >= 0:
                 t1 = os.path.join(hdir, "temp1_input")
                 if os.path.exists(t1):
-                    self.paths.cpu_temp_input = t1
+                    cpu_temp_ranked.append((cpu_prio, idx, t1))
 
             # Temperatura do SSD NVMe
             if ("nvme" in name or "drivetemp" in name) and not self.paths.nvme_temp_input:
@@ -900,6 +948,10 @@ class HardwareBackend(
                             min_rpm = max(0, self._read_file_int(os.path.join(hdir, f"fan{fidx}_min"), default=1200))
                             max_rpm = max(min_rpm + 100, self._read_file_int(os.path.join(hdir, f"fan{fidx}_max"), default=5400))
                             self._hwmon_fan_targets.append((tgt_p, en_real, min_rpm, max_rpm))
+
+        if cpu_temp_ranked:
+            cpu_temp_ranked.sort()
+            self.paths.cpu_temp_input = cpu_temp_ranked[0][2]
 
         if fan1_ranked:
             fan1_ranked.sort()
@@ -990,6 +1042,8 @@ class HardwareBackend(
         else:
             if "YOGA" in combined:
                 self.system_info.laptop_line = "YOGA"
+            elif "THINKPAD" in combined:
+                self.system_info.laptop_line = "THINKPAD"
             elif "IDEAPAD" in combined:
                 self.system_info.laptop_line = "IDEAPAD"
             else:
@@ -1342,9 +1396,10 @@ class HardwareBackend(
         return dict(cls.PROFILE_DETAILS.get(norm, cls.PROFILE_DETAILS["balanced"]))
 
     def _sync_platform_profile_cache(self, raw_norm: str) -> None:
-        """Mantém a cache de todos os nós monitorados de platform_profile sincronizada após escrita programática."""
+        """Mantém a cache de cada nó monitorado de platform_profile sincronizada com seu valor real após escrita programática."""
         for p in self._platform_profile_paths:
-            self._last_profile_by_path[p] = raw_norm
+            val = self._read_file_text(p)
+            self._last_profile_by_path[p] = self.normalize_profile(val) if val else raw_norm
 
     def _ensure_custom_profile_for_wmi(self, path: Optional[str], allow_elevation: bool = True) -> bool:
         """
@@ -1467,6 +1522,13 @@ class HardwareBackend(
         if cur_epp == target_epp:
             return False
 
+        # No driver intel_pstate, governor 'performance' trava EPP em 'performance' (retornando EBUSY).
+        # Se o perfil pedir balance_performance/power, restaura governor 'powersave' primeiro.
+        if target_epp != "performance" and self._is_intel_pstate_active():
+            cur_gov = (self._read_file_text("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor") or "").strip()
+            if cur_gov == "performance":
+                self.set_cpu_governor("powersave", allow_elevation=False)
+
         wrote_any = False
         for ef in epp_files:
             try:
@@ -1477,6 +1539,63 @@ class HardwareBackend(
             except OSError:
                 continue
         return wrote_any
+
+    def _sync_power_profiles_daemon(self, norm_profile: str) -> bool:
+        """
+        Sincroniza o perfil ativo com o power-profiles-daemon (GNOME Quick Settings / KDE PowerDevil)
+        para low-power (power-saver), balanced e performance. Não sobrescreve max-power nem custom.
+        """
+        ppd_map = {
+            "low-power": "power-saver",
+            "quiet": "power-saver",
+            "balanced": "balanced",
+            "performance": "performance",
+        }
+        ppd_target = ppd_map.get(norm_profile)
+        if not ppd_target:
+            return False
+        # Em testes unitários com arquivos temporários fora de /sys/, não altera o daemon real do host
+        if self.paths.platform_profile and not str(self.paths.platform_profile).startswith("/sys/"):
+            return False
+
+        # Evita EBUSY no power-profiles-daemon quando intel_pstate ficou preso em governor=performance
+        if ppd_target != "performance" and self._is_intel_pstate_active():
+            cur_gov = (self._read_file_text("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor") or "").strip()
+            if cur_gov == "performance":
+                self.set_cpu_governor("powersave", allow_elevation=False)
+
+        # 1. Via D-Bus nativo (rápido, sem spawnar subprocesso)
+        try:
+            import dbus
+            bus = dbus.SystemBus()
+            for svc, obj_path, iface_name in (
+                ("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles", "org.freedesktop.UPower.PowerProfiles"),
+                ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles", "net.hadess.PowerProfiles"),
+            ):
+                try:
+                    proxy = bus.get_object(svc, obj_path)
+                    props = dbus.Interface(proxy, "org.freedesktop.DBus.Properties")
+                    cur_ppd = str(props.Get(iface_name, "ActiveProfile"))
+                    if cur_ppd == ppd_target:
+                        return True
+                    props.Set(iface_name, "ActiveProfile", dbus.String(ppd_target))
+                    return True
+                except Exception:
+                    continue
+        except Exception:
+            pass
+
+        # 2. Fallback leve via powerprofilesctl
+        if shutil.which("powerprofilesctl"):
+            try:
+                cur_res = subprocess.run(["powerprofilesctl", "get"], capture_output=True, text=True, timeout=1.5)
+                if cur_res.returncode == 0 and cur_res.stdout.strip() == ppd_target:
+                    return True
+                set_res = subprocess.run(["powerprofilesctl", "set", ppd_target], capture_output=True, text=True, timeout=2.0)
+                return set_res.returncode == 0
+            except Exception:
+                return False
+        return False
 
     def _read_raw_platform_profile(self) -> str:
         """
@@ -1509,9 +1628,6 @@ class HardwareBackend(
             self._last_profile_by_path[p] = norm
 
         if changed_norm is not None:
-            # Sincroniza a memória dos demais nós para evitar falso-positivo no próximo ciclo
-            for p in monitored:
-                self._last_profile_by_path[p] = changed_norm
             return changed_norm
 
         if first_norm is not None:
@@ -1529,90 +1645,19 @@ class HardwareBackend(
         """
         events = []
 
-        # 1. Verificar Perfil de Plataforma (Fn + Q) com reconhecimento nativo do 'max-power'
+        # 1. Verificar Perfil de Plataforma (Fn + Q, GNOME Quick Settings, KDE PowerDevil ou terminal)
+        # Respeita 1:1 a mudança real do kernel sem sequestrar low-power -> max-power!
         raw_prof = self._read_raw_platform_profile()
         if raw_prof and raw_prof != self._last_raw_profile:
             old_p = self._last_profile
-            prev_raw = self._last_raw_profile
             current_prof = raw_prof
+            self._max_power_active = (current_prof == "max-power")
+            self._promoted_max_power_from_low = False
+            self._last_raw_profile = raw_prof
+            self._last_profile = current_prof
 
-            # Caso A: O próprio kernel retornou 'max-power' diretamente em platform_profile
-            if raw_prof == "max-power":
-                current_prof = "max-power"
-                self._max_power_active = True
-                self._promoted_max_power_from_low = False
-                self._last_raw_profile = "max-power"
-                self._last_profile = "max-power"
-                self._apply_max_power_fan_boost(True, allow_elevation=False)
-
-            # Caso B: Hardware suporta 'max-power' e o EC cicla apenas 3 modos (low-power <-> balanced <-> performance)
-            elif self.features.max_power_profile and self.paths.platform_profile:
-                if old_p == "performance" and raw_prof in ("low-power", "quiet"):
-                    ok, _ = PermissionsManager.write_sysfs_value(self.paths.platform_profile, "max-power", allow_elevation=False)
-                    if ok:
-                        raw_after = self._read_raw_platform_profile()
-                        current_prof = "max-power"
-                        self._max_power_active = True
-                        self._promoted_max_power_from_low = True
-                        self._last_raw_profile = raw_after
-                        self._last_profile = "max-power"
-                        self._sync_platform_profile_cache(raw_after)
-                        self._apply_max_power_fan_boost(True, allow_elevation=False)
-                    else:
-                        self._max_power_active = False
-                        self._promoted_max_power_from_low = False
-                        self._last_raw_profile = raw_prof
-                        self._last_profile = current_prof
-                elif old_p == "max-power":
-                    # Saindo de 'max-power' pelo próximo Fn+Q físico: garante retorno ao Modo Silencioso
-                    self._max_power_active = False
-                    self._apply_max_power_fan_boost(False, allow_elevation=False)
-                    was_promoted = self._promoted_max_power_from_low
-                    self._promoted_max_power_from_low = False
-                    if raw_prof in ("low-power", "quiet"):
-                        current_prof = "low-power"
-                        self._last_raw_profile = raw_prof
-                        self._last_profile = "low-power"
-                    elif (was_promoted or prev_raw in ("max-power", "low-power", "quiet")) and raw_prof == "balanced":
-                        choices = self.get_platform_profile_choices()
-                        low_target = "low-power" if "low-power" in choices else ("quiet" if "quiet" in choices else raw_prof)
-                        ok, _ = PermissionsManager.write_sysfs_value(self.paths.platform_profile, low_target, allow_elevation=False)
-                        if ok:
-                            raw_after = self._read_raw_platform_profile()
-                            current_prof = "low-power"
-                            self._last_raw_profile = raw_after
-                            self._last_profile = "low-power"
-                            self._sync_platform_profile_cache(raw_after)
-                        else:
-                            self._last_raw_profile = raw_prof
-                            self._last_profile = current_prof
-                    else:
-                        self._last_raw_profile = raw_prof
-                        self._last_profile = current_prof
-                else:
-                    self._max_power_active = False
-                    self._promoted_max_power_from_low = False
-                    self._last_raw_profile = raw_prof
-                    self._last_profile = current_prof
-                    self._apply_max_power_fan_boost(False, allow_elevation=False)
-            else:
-                self._max_power_active = (current_prof == "max-power")
-                self._promoted_max_power_from_low = False
-                self._last_raw_profile = raw_prof
-                self._last_profile = current_prof
-                self._apply_max_power_fan_boost(current_prof == "max-power", allow_elevation=False)
-
-            if current_prof not in ("max-power", "custom"):
-                self.settings.update_many({
-                    "manual_fan_enabled": False,
-                    "custom_fan_curve_enabled": False,
-                    "cooling_preset": "quiet" if current_prof in ("low-power", "quiet") else (
-                        "auto" if current_prof == "balanced" else "cool"
-                    ),
-                })
-                self._write_fan_speed_pct(None, 40.0, force=True, allow_elevation=False)
-            elif current_prof == "max-power":
-                self.settings.set("cooling_preset", "max")
+            if current_prof != "custom":
+                self.apply_fan_mode_for_profile(current_prof, allow_elevation=False)
 
             self._sync_cpu_epp_for_profile(current_prof)
             events.append({
@@ -1624,6 +1669,27 @@ class HardwareBackend(
         elif self._last_profile == "max-power":
             # Vence a corrida caso power-profiles-daemon derrube EPP para balance_performance
             self._sync_cpu_epp_for_profile("max-power")
+
+        # 1b. Detectar alterações externas no EC fan_mode (ex.: terminal / BIOS)
+        if self.paths.fan_mode and os.path.exists(self.paths.fan_mode):
+            cur_fm = self._read_file_int(self.paths.fan_mode, default=-1)
+            if cur_fm >= 0 and cur_fm != self._last_ec_fan_mode:
+                prev_fm = self._last_ec_fan_mode
+                self._last_ec_fan_mode = cur_fm
+                if cur_fm == 3:
+                    self.settings.set("cooling_preset", "max")
+                    events.append({"type": "fan_mode_changed", "preset": "max", "raw": cur_fm})
+                elif prev_fm == 3 and cur_fm in (0, 133):
+                    # Se mudou externamente para auto logo após ativar (< 35s), respeita cancelamento externo
+                    now_fm = time.time()
+                    last_pulse = float(getattr(self, "_last_vpc_boost_pulse_ts", 0.0) or 0.0)
+                    if not bool(self.settings.get("manual_fan_enabled", False)) or (now_fm - last_pulse) < 35.0:
+                        self.settings.update_many({
+                            "manual_fan_enabled": False,
+                            "cooling_preset": "auto",
+                        })
+                        self._fan_override_applied_by_app = False
+                        events.append({"type": "fan_mode_changed", "preset": "auto", "raw": cur_fm})
 
         # 2. Verificar Conexão/Desconexão do Carregador AC
         current_ac = self._get_ac_online()
@@ -1648,20 +1714,37 @@ class HardwareBackend(
                     target = self.get_ac_profile()
                     self.set_platform_profile(target, allow_elevation=False)
 
-            # Transição Automática de Taxa de Atualização de Tela (AC vs Bateria)
+            # Transição Automática de Taxa de Atualização de Tela (com debounce de 2.5s para evitar tela preta imediata)
+            self._pending_ac_refresh_target = None
             if self.get_auto_refresh_rate_transition() and self.features.refresh_rate:
                 try:
                     info = self.get_display_refresh_info()
-                    if info.available and len(info.available_rates) > 1:
-                        target_hz = min(info.available_rates) if current_ac == 0 else max(info.available_rates)
-                        if target_hz != info.current_hz:
-                            ok_hz, _ = self.set_refresh_rate(target_hz)
-                            if ok_hz:
-                                events.append({
-                                    "type": "refresh_rate_changed",
-                                    "hz": target_hz,
-                                    "reason": "battery" if current_ac == 0 else "ac"
-                                })
+                    target_hz = self.get_target_refresh_rate_for_power(current_ac == 1, info=info)
+                    if target_hz is not None and target_hz != info.current_hz:
+                        self._pending_ac_refresh_target = (
+                            int(target_hz),
+                            time.time() + 2.5,
+                            "battery" if current_ac == 0 else "ac",
+                        )
+                except Exception:
+                    pass
+
+        # 2b. Aplicar troca de Hz pendente após debounce (evita blackout prolongado ao tirar da tomada)
+        pending_hz = getattr(self, "_pending_ac_refresh_target", None)
+        if pending_hz is not None and time.time() >= pending_hz[1]:
+            tgt_hz, _ts, reason = pending_hz
+            self._pending_ac_refresh_target = None
+            if self.get_auto_refresh_rate_transition() and self.features.refresh_rate:
+                try:
+                    info = self.get_display_refresh_info()
+                    if info.available and tgt_hz != info.current_hz:
+                        ok_hz, _ = self.set_refresh_rate(tgt_hz)
+                        if ok_hz:
+                            events.append({
+                                "type": "refresh_rate_changed",
+                                "hz": tgt_hz,
+                                "reason": reason,
+                            })
                 except Exception:
                     pass
 
@@ -1672,14 +1755,7 @@ class HardwareBackend(
                 self._last_fn_lock = cur_fn
                 events.append({"type": "fn_lock_changed", "value": cur_fn})
 
-        # 4. Verificar Camera Power
-        if self.paths.camera_power:
-            cur_cam = self.get_camera_power()
-            if cur_cam != self._last_camera:
-                self._last_camera = cur_cam
-                events.append({"type": "camera_changed", "value": cur_cam})
-
-        # 5. Verificar Modo de Conservação
+        # 4. Verificar Modo de Conservação
         if self.paths.conservation_mode:
             cur_cons = self.get_conservation_mode()
             if cur_cons != self._last_conservation:
@@ -1734,7 +1810,7 @@ class HardwareBackend(
         ordered: List[str] = []
         if any(c in raw_choices for c in ("low-power", "quiet", "low_power", "power-saver")):
             ordered.append("low-power")
-        if any(c in raw_choices for c in ("balanced", "balanced_performance")):
+        if any(c in raw_choices for c in ("balanced", "balanced_performance", "balanced-performance")):
             ordered.append("balanced")
         if "performance" in raw_choices:
             ordered.append("performance")
@@ -1760,13 +1836,18 @@ class HardwareBackend(
         kernel_target = norm_profile
 
         if kernel_target not in choices:
-            if kernel_target == "low-power" and "quiet" in choices:
-                kernel_target = "quiet"
-            elif kernel_target == "quiet" and "low-power" in choices:
-                kernel_target = "low-power"
-                norm_profile = "low-power"
-            elif kernel_target == "max-power" and "max-power" in choices:
-                kernel_target = "max-power"
+            alias_candidates = {
+                "low-power": ("low-power", "quiet", "low_power", "power-saver"),
+                "quiet": ("quiet", "low-power", "low_power", "power-saver"),
+                "balanced": ("balanced", "balanced_performance", "balanced-performance"),
+                "performance": ("performance",),
+                "max-power": ("max-power", "max_power", "maxpower", "extreme"),
+            }
+            matched = next((c for c in alias_candidates.get(kernel_target, ()) if c in choices), None)
+            if matched:
+                kernel_target = matched
+                if norm_profile == "quiet":
+                    norm_profile = "low-power"
             elif kernel_target == "max-power" and "performance" in choices:
                 kernel_target = "performance"
                 norm_profile = "performance"
@@ -1775,37 +1856,25 @@ class HardwareBackend(
 
         ok, msg = PermissionsManager.write_sysfs_value(self.paths.platform_profile, kernel_target, allow_elevation=allow_elevation)
         if ok:
-            if not preserve_fan_override and norm_profile not in ("max-power", "custom"):
-                had_override = bool(
-                    self.settings.get("manual_fan_enabled", False)
-                    or self.settings.get("custom_fan_curve_enabled", False)
-                    or getattr(self, "_fan_override_applied_by_app", False)
-                )
-                self.settings.update_many({
-                    "manual_fan_enabled": False,
-                    "custom_fan_curve_enabled": False,
-                    "cooling_preset": (
-                        "quiet"
-                        if norm_profile in ("low-power", "quiet")
-                        else ("auto" if norm_profile == "balanced" else "cool")
-                    ),
-                })
-                if had_override:
-                    self._write_fan_speed_pct(None, 40.0, force=True, allow_elevation=False)
-            elif norm_profile == "max-power":
-                self.settings.set("cooling_preset", "max")
-
             raw_after = self._read_raw_platform_profile()
             self._max_power_active = (norm_profile == "max-power")
             self._promoted_max_power_from_low = False
             self._last_raw_profile = raw_after
             self._last_profile = norm_profile
             self._sync_platform_profile_cache(raw_after)
-            self._apply_max_power_fan_boost(norm_profile == "max-power", allow_elevation=False)
+
+            # Aplica o modo de ventilação configurado para este perfil (padrão 'auto' em todos)
+            if not preserve_fan_override and norm_profile != "custom":
+                self.apply_fan_mode_for_profile(norm_profile, allow_elevation=False)
+
             self._sync_cpu_epp_for_profile(norm_profile)
-            # Se o usuário trocou manualmente para performance/max-power, sai do Eco-Mode restaurando brilho/estado
+            # Sincroniza com GNOME Quick Settings / KDE PowerDevil quando aplicável
+            if norm_profile in ("low-power", "balanced", "performance"):
+                self._sync_power_profiles_daemon(norm_profile)
+
+            # Se o usuário trocou manualmente para performance/max-power, sai do Eco-Mode restaurando brilho/GPU/estado
             if norm_profile in ("performance", "max-power") and self.get_eco_travel_mode() and not getattr(self, "_restoring_eco_mode", False):
-                self._restore_eco_side_effects(restore_profile=False)
+                self._restore_eco_side_effects(restore_profile=False, allow_elevation=allow_elevation)
         return ok, msg
 
     def cycle_next_profile(self) -> Tuple[bool, str]:

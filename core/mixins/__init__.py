@@ -6,6 +6,7 @@ from core.mixins.telemetry_battery import TelemetryBatteryNetworkMixin
 from core.mixins.display_mux_bios import DisplayMuxBiosMixin
 from core.mixins.extras import PresetsDiagnosticsRgbMixin
 from core.mixins.smart_features import SmartFeaturesMixin
+from core.mixins.diagnostics import DiagnosticsHealthMixin
 
 __all__ = [
     "GamingAutoSwitchMixin",
@@ -14,4 +15,5 @@ __all__ = [
     "DisplayMuxBiosMixin",
     "PresetsDiagnosticsRgbMixin",
     "SmartFeaturesMixin",
+    "DiagnosticsHealthMixin",
 ]

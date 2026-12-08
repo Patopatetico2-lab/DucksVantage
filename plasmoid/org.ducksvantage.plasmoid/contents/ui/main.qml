@@ -17,8 +17,10 @@ PlasmoidItem {
     property string gpuState: "D3cold"
     property int batPercent: 0
     property bool batAc: true
+    property bool batAvailable: false
     property int currentHz: 60
     property bool ecoActive: false
+    property var userPresets: []
 
     readonly property bool vertical: Plasmoid.formFactor === PlasmaCore.Types.Vertical
     readonly property string statusQueryCmd: "sh -c 'OUT=$(qdbus6 org.ducksvantage.Control /org/ducksvantage/Control org.ducksvantage.Control.GetStatusJson 2>/dev/null || qdbus org.ducksvantage.Control /org/ducksvantage/Control org.ducksvantage.Control.GetStatusJson 2>/dev/null); if [ -n \"$OUT\" ]; then printf \"%s\" \"$OUT\"; else exec ducksvantage --status --json; fi'"
@@ -70,11 +72,15 @@ PlasmoidItem {
                         root.gpuState = obj.gpu.state || "D3cold"
                     }
                     if (obj.battery) {
+                        root.batAvailable = !!obj.battery.available
                         root.batPercent = obj.battery.percent || 0
                         root.batAc = !!obj.battery.ac
                     }
                     if (obj.display) {
                         root.currentHz = obj.display.hz || 60
+                    }
+                    if (Array.isArray(obj.presets)) {
+                        root.userPresets = obj.presets.slice(0, 4)
                     }
                 } catch (e) {}
             }
@@ -175,8 +181,10 @@ PlasmoidItem {
             Layout.fillWidth: true
             text: "CPU: " + Math.round(root.cpuTemp) + "°C   |   GPU: "
                 + (root.gpuAvailable ? (Math.round(root.gpuTemp) + "°C") : root.gpuState)
-                + "   |   Tela: " + root.currentHz + " Hz"
+                + "   |   " + root.currentHz + " Hz"
+                + (root.batAvailable ? ("   |   Bat: " + root.batPercent + "% (" + (root.batAc ? "AC" : "BAT") + ")") : "")
             opacity: 0.85
+            wrapMode: Text.WordWrap
         }
 
         GridLayout {
@@ -230,6 +238,35 @@ PlasmoidItem {
                 checkable: true
                 checked: root.ecoActive
                 onClicked: root.runDv("eco_toggle", "--eco toggle")
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: root.userPresets.length > 0
+            spacing: 4
+
+            PlasmaComponents3.Label {
+                text: "Presets Salvos"
+                font.bold: true
+                opacity: 0.75
+                font.pixelSize: Kirigami.Theme.smallFont.pixelSize
+            }
+
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 2
+                rowSpacing: 4
+                columnSpacing: 4
+
+                Repeater {
+                    model: root.userPresets
+                    PlasmaComponents3.Button {
+                        Layout.fillWidth: true
+                        text: modelData.name || modelData.id
+                        onClicked: root.runDv("preset:" + modelData.id, "--apply-preset \"" + modelData.id + "\"")
+                    }
+                }
             }
         }
 

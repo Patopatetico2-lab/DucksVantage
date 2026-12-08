@@ -92,6 +92,9 @@ class BatteryInfo:
     ac_connected: bool = True
     conservation_mode_supported: bool = False
     conservation_mode_active: bool = False
+    charge_threshold_supported: bool = False
+    charge_stop_threshold: int = 80
+    battery_count: int = 1
     rapid_charge_supported: bool = False
     rapid_charge_active: bool = False
     estimated_minutes: Optional[int] = None
@@ -134,9 +137,9 @@ class HardwareFeatures:
     available_profiles: List[str] = field(default_factory=list)
     max_power_profile: bool = False
     conservation_mode: bool = False
+    charge_threshold: bool = False
     rapid_charge: bool = False
     fn_lock: bool = False
-    camera_power: bool = False
     usb_charging: bool = False
     kbd_backlight: bool = False
     kbd_max_brightness: int = 2
@@ -165,6 +168,7 @@ class HardwareFeatures:
     wmi_custom_power: bool = False
     nvme_health: bool = False
     nvidia_wakelock_detect: bool = False
+    gpu_power_limit: bool = False
 
 
 @dataclass
@@ -173,10 +177,12 @@ class HardwarePaths:
     platform_profile: Optional[str] = None
     platform_profile_choices: Optional[str] = None
     conservation_mode: Optional[str] = None
+    charge_start_threshold: Optional[str] = None
+    charge_end_threshold: Optional[str] = None
+    extra_battery_dirs: List[str] = field(default_factory=list)
     rapid_charge: Optional[str] = None
     charge_types: Optional[str] = None
     fn_lock: Optional[str] = None
-    camera_power: Optional[str] = None
     usb_charging: Optional[str] = None
     touchpad: Optional[str] = None
     fan_mode: Optional[str] = None

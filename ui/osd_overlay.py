@@ -6,8 +6,11 @@ Projetado especificamente para NÃO roubar o foco nem minimizar jogos em tela ch
 """
 
 import os
+import shutil
+import subprocess
 import configparser
 from core.qt_compat import (
+    QT_LIB,
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame,
     Qt, QFont, QIcon, QTimer, QVariantAnimation,
     QApplication, QCursor, QGuiApplication,
@@ -32,6 +35,7 @@ class VantageOSDOverlay(QWidget):
         self._opacity = 1.0
         self._last_kwin_rule_pos = None
         self._pos_changed_for_remap = False
+        self._notify_procs = []
         self.enabled = True
         self.position_mode = "bottom-center"
         self.duration_ms = 1800
@@ -154,6 +158,14 @@ class VantageOSDOverlay(QWidget):
         """
         if not self.is_wayland:
             return
+        desktop = (
+            os.environ.get("XDG_CURRENT_DESKTOP")
+            or os.environ.get("XDG_SESSION_DESKTOP")
+            or os.environ.get("DESKTOP_SESSION")
+            or ""
+        ).lower()
+        if "kde" not in desktop and "plasma" not in desktop and not os.environ.get("KDE_FULL_SESSION"):
+            return
         try:
             plat = (QGuiApplication.platformName() or "").lower()
             if plat in ("offscreen", "minimal"):
@@ -218,7 +230,10 @@ class VantageOSDOverlay(QWidget):
                 with open(rules_path, "w", encoding="utf-8") as f:
                     cp.write(f, space_around_delimiters=False)
                 try:
-                    from PyQt6.QtDBus import QDBusConnection, QDBusMessage
+                    if QT_LIB == "PySide6":
+                        from PySide6.QtDBus import QDBusConnection, QDBusMessage
+                    else:
+                        from PyQt6.QtDBus import QDBusConnection, QDBusMessage
                     bus = QDBusConnection.sessionBus()
                     if bus.isConnected():
                         msg = QDBusMessage.createMethodCall("org.kde.KWin", "/KWin", "org.kde.KWin", "reconfigure")
@@ -271,6 +286,23 @@ class VantageOSDOverlay(QWidget):
             except Exception:
                 pass
 
+    def _is_gnome_wayland(self) -> bool:
+        if not self.is_wayland:
+            return False
+        try:
+            plat = (QGuiApplication.platformName() or "").lower()
+            if plat in ("offscreen", "minimal"):
+                return False
+        except Exception:
+            pass
+        desktop = (
+            os.environ.get("XDG_CURRENT_DESKTOP")
+            or os.environ.get("XDG_SESSION_DESKTOP")
+            or os.environ.get("DESKTOP_SESSION")
+            or ""
+        ).lower()
+        return "gnome" in desktop
+
     def show_osd(self, title: str, subtitle: str, icon_path: str, accent_color: str):
         """Exibe o OSD com novos valores e reinicia o timer de permanência."""
         if not self.enabled:
@@ -279,6 +311,30 @@ class VantageOSDOverlay(QWidget):
         self.title_label.setText(title)
         self.title_label.setStyleSheet(f"color: {accent_color}; background: transparent; border: none;")
         self.subtitle_label.setText(subtitle)
+
+        # No GNOME Wayland, janelas Tool não aceitam posicionamento (move) e podem atrapalhar menus/foco.
+        # Usa notificação nativa leve e substituível (x-canonical-private-synchronous) quando notify-send existe.
+        if self._is_gnome_wayland():
+            notify_bin = shutil.which("notify-send")
+            if notify_bin:
+                try:
+                    cmd = [
+                        notify_bin,
+                        "-a", "Ducksvantage",
+                        "-u", "low",
+                        "-t", str(int(self.duration_ms)),
+                        "-h", "string:x-canonical-private-synchronous:ducksvantage-osd",
+                    ]
+                    if icon_path and os.path.exists(icon_path):
+                        cmd.extend(["-i", icon_path])
+                    cmd.extend([title, subtitle])
+                    self._notify_procs = [p for p in self._notify_procs if p.poll() is None]
+                    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                    if proc is not None and hasattr(proc, "poll"):
+                        self._notify_procs.append(proc)
+                    return
+                except Exception:
+                    pass
 
         if os.path.exists(icon_path):
             pix = QIcon(icon_path).pixmap(48, 48)

@@ -9,10 +9,12 @@ import os
 from core.qt_compat import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel,
     QFrame, QPushButton, QScrollArea, QStackedWidget, QComboBox, QFileDialog,
+    QDialog, QPlainTextEdit, QDesktopServices, QUrl,
     Qt, Signal, QFont, QThread, QMessageBox, QApplication, QIcon, QPixmap
 )
 from core.backend import APP_VERSION
-from ui.theme_tokens import ThemeTokens
+from core.i18n import SUPPORTED_LANGUAGES
+from ui.theme_tokens import ThemeTokens, THEME_PRESETS
 from ui.components import StatusBadge, ToggleSwitch, SubTabSelector, BasicModeHintBar
 from core.permissions import PermissionsManager
 
@@ -39,6 +41,44 @@ class UpdateCheckWorker(QThread):
         self.finished_check.emit(res)
 
 
+class UpdateActionWorker(QThread):
+    """Thread leve para baixar pacote de release ou executar git pull sem travar a UI."""
+    finished_action = Signal(bool, str, str)
+
+    def __init__(self, backend, mode: str, asset: dict = None, sha256_url: str = "", parent=None):
+        super().__init__(parent)
+        self.backend = backend
+        self.mode = mode
+        self.asset = asset or {}
+        self.sha256_url = sha256_url
+
+    def run(self):
+        if self.mode == "git":
+            ok, msg = self.backend.apply_git_update()
+            self.finished_action.emit(ok, msg, "")
+        else:
+            ok, msg, path = self.backend.download_release_asset(
+                str(self.asset.get("url", "")),
+                str(self.asset.get("name", "")),
+                sha256_url=self.sha256_url,
+            )
+            self.finished_action.emit(ok, msg, path)
+
+
+class NvmeHealthWorker(QThread):
+    """Thread leve para consulta NVMe SMART sem travar a troca de aba."""
+    finished_scan = Signal(list)
+
+    def __init__(self, backend, force: bool = False, parent=None):
+        super().__init__(parent)
+        self.backend = backend
+        self.force = force
+
+    def run(self):
+        drives = self.backend.get_nvme_health_info(force=self.force)
+        self.finished_scan.emit(list(drives or []))
+
+
 class AboutTab(QWidget):
     """Preferências, Integração KDE, Hardware e Permissões UDEV do Ducksvantage."""
     permissions_updated = Signal()
@@ -50,12 +90,17 @@ class AboutTab(QWidget):
     usb_charging_toggled = Signal(bool)
     auto_power_toggled = Signal(bool)
     switch_advanced_requested = Signal()
+    theme_changed = Signal(str)
+    language_changed = Signal(str)
+    toast_requested = Signal(str, str)
 
     def __init__(self, backend, parent=None):
         super().__init__(parent)
         self.backend = backend
         self._advanced_mode = self.backend.is_advanced_mode()
         self._update_worker = None
+        self._update_action_worker = None
+        self._nvme_worker = None
 
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
@@ -356,6 +401,41 @@ class AboutTab(QWidget):
         self.sw_minimize_to_tray.toggled.connect(self._on_pref_changed)
         min_row.addWidget(self.sw_minimize_to_tray)
         beh_v.addLayout(min_row)
+
+        ui_pref_grid = QGridLayout()
+        ui_pref_grid.setContentsMargins(0, 2, 0, 0)
+        ui_pref_grid.setHorizontalSpacing(12)
+        ui_pref_grid.setVerticalSpacing(8)
+        ui_pref_grid.setColumnStretch(1, 1)
+        ui_pref_grid.setColumnStretch(3, 1)
+
+        lang_l = QLabel("Idioma / Language:")
+        lang_l.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 11px;")
+        self.combo_ui_language = QComboBox()
+        self.combo_ui_language.setFixedHeight(28)
+        for lid, llbl in SUPPORTED_LANGUAGES:
+            self.combo_ui_language.addItem(llbl, lid)
+        li = self.combo_ui_language.findData(self.backend.get_ui_language())
+        if li >= 0:
+            self.combo_ui_language.setCurrentIndex(li)
+        self.combo_ui_language.currentIndexChanged.connect(self._on_language_changed)
+
+        theme_l = QLabel("Tema Visual:")
+        theme_l.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 11px;")
+        self.combo_ui_theme = QComboBox()
+        self.combo_ui_theme.setFixedHeight(28)
+        for tid, tcfg in THEME_PRESETS.items():
+            self.combo_ui_theme.addItem(tcfg["label"], tid)
+        ti = self.combo_ui_theme.findData(self.backend.get_ui_theme())
+        if ti >= 0:
+            self.combo_ui_theme.setCurrentIndex(ti)
+        self.combo_ui_theme.currentIndexChanged.connect(self._on_theme_changed)
+
+        ui_pref_grid.addWidget(lang_l, 0, 0)
+        ui_pref_grid.addWidget(self.combo_ui_language, 0, 1)
+        ui_pref_grid.addWidget(theme_l, 0, 2)
+        ui_pref_grid.addWidget(self.combo_ui_theme, 0, 3)
+        beh_v.addLayout(ui_pref_grid)
         prefs_layout.addWidget(beh_box)
 
         # Linha 3: Perfis automáticos AC vs Bateria (oculto se não houver ACPI + bateria)
@@ -556,7 +636,20 @@ class AboutTab(QWidget):
         self.usb_row_widget.setVisible(bool(feat.usb_charging))
         hw_v.addWidget(self.usb_row_widget)
 
-        self.hw_toggles_box.setVisible(bool(feat.fn_lock or feat.usb_charging))
+        self.nvme_alert_row_widget = QWidget()
+        na_r = QHBoxLayout(self.nvme_alert_row_widget)
+        na_r.setContentsMargins(0, 0, 0, 0)
+        na_lbl = QLabel("Alerta Térmico de SSD NVMe (desativado por padrão; nunca aparece durante jogos)")
+        na_lbl.setWordWrap(True)
+        na_lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100}; font-size: 11px;")
+        na_r.addWidget(na_lbl, stretch=1)
+        self.sw_nvme_alert = ToggleSwitch(checked=self.backend.get_nvme_temp_alert_enabled() if feat.nvme_health else False)
+        self.sw_nvme_alert.toggled.connect(self._on_nvme_alert_toggled)
+        na_r.addWidget(self.sw_nvme_alert)
+        self.nvme_alert_row_widget.setVisible(bool(feat.nvme_health))
+        hw_v.addWidget(self.nvme_alert_row_widget)
+
+        self.hw_toggles_box.setVisible(bool(feat.fn_lock or feat.usb_charging or feat.nvme_health))
         prefs_layout.addWidget(self.hw_toggles_box)
 
         # Linha 4: Backup & Restauração JSON (Avançado)
@@ -688,7 +781,7 @@ class AboutTab(QWidget):
         sys_page_layout.addStretch()
 
         # =====================================================================
-        # 4. Integração Nativa KDE Plasma 6 (Widget Plasmoid & KRunner D-Bus)
+        # 4. Integração com Desktop & Barras (KDE Plasma 6 / Waybar / Hyprland / Sway)
         # =====================================================================
         self.kde_card = QFrame()
         self.kde_card.setProperty("class", "card")
@@ -698,14 +791,14 @@ class AboutTab(QWidget):
 
         kde_top = QHBoxLayout()
         kde_titles = QVBoxLayout()
-        kt_lbl = QLabel("Integração Nativa KDE Plasma 6 (Widget na Barra & KRunner)")
+        kt_lbl = QLabel("Integração com Desktop & Barras (KDE Plasma 6 • Waybar • Hyprland • Sway)")
         kt_lbl.setWordWrap(True)
         kt_lbl.setFont(QFont(ThemeTokens.FONT_NAME, 12, QFont.Weight.DemiBold))
         kt_lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100};")
         kde_titles.addWidget(kt_lbl)
 
         self.kde_desc_lbl = QLabel(
-            "Exibe temperaturas CPU/GPU e perfil ativo no painel do KDE e libera comandos rápidos via Alt+Espaço."
+            "Exibe temperaturas e perfil ativo no painel do KDE (Plasmoid + KRunner) ou via JSON nativo no Waybar / Tiling WMs."
         )
         self.kde_desc_lbl.setWordWrap(True)
         self.kde_desc_lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 11px;")
@@ -716,7 +809,10 @@ class AboutTab(QWidget):
         kde_top.addWidget(self.kde_badge)
         kde_layout.addLayout(kde_top)
 
-        kde_btns = QHBoxLayout()
+        is_kde = self.backend.is_kde_plasma_session()
+        self.kde_btns_widget = QWidget()
+        kde_btns = QHBoxLayout(self.kde_btns_widget)
+        kde_btns.setContentsMargins(0, 0, 0, 0)
         kde_btns.setSpacing(10)
         self.btn_install_plasmoid = QPushButton("Instalar Widget Plasma 6 (Plasmoid)")
         self.btn_install_plasmoid.setProperty("class", "primaryButton")
@@ -730,9 +826,21 @@ class AboutTab(QWidget):
         self.btn_install_krunner.clicked.connect(self._install_krunner_action)
         kde_btns.addWidget(self.btn_install_krunner)
         kde_btns.addStretch()
-        kde_layout.addLayout(kde_btns)
+        self.kde_btns_widget.setVisible(is_kde)
+        kde_layout.addWidget(self.kde_btns_widget)
 
-        self.kde_card.setVisible(self.backend.is_kde_plasma_session())
+        wm_btns = QHBoxLayout()
+        wm_btns.setSpacing(10)
+        self.btn_copy_waybar = QPushButton("Copiar Config Waybar / Hyprland / Sway")
+        self.btn_copy_waybar.setIcon(QIcon(os.path.join(ICON_DIR, "copy.svg")))
+        self.btn_copy_waybar.setProperty("class", "secondaryButton" if is_kde else "primaryButton")
+        self.btn_copy_waybar.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_copy_waybar.clicked.connect(self._copy_waybar_action)
+        wm_btns.addWidget(self.btn_copy_waybar)
+        wm_btns.addStretch()
+        kde_layout.addLayout(wm_btns)
+
+        self.kde_card.setVisible(True)
         prefs_page_layout.addWidget(self.kde_card)
         prefs_page_layout.addStretch()
 
@@ -756,14 +864,24 @@ class AboutTab(QWidget):
         self.refresh_hardware_toggles()
         self.set_advanced_mode(self._advanced_mode)
 
-    def refresh_nvme_health(self, force: bool = False):
+    def refresh_nvme_health(self, force: bool = False, async_mode: bool = False):
         """Atualiza resumo de saúde NVMe SMART e detalhes TBW/horas em Modo Avançado."""
         if not hasattr(self, "nvme_card"):
             return
         if not self.backend.features.nvme_health:
             self.nvme_card.setVisible(False)
             return
+        if async_mode:
+            if self._nvme_worker and self._nvme_worker.isRunning():
+                return
+            self._nvme_worker = NvmeHealthWorker(self.backend, force=force, parent=self)
+            self._nvme_worker.finished_scan.connect(lambda drives, f=force: self._render_nvme_drives(drives, force=f))
+            self._nvme_worker.start()
+            return
         drives = self.backend.get_nvme_health_info(force=force)
+        self._render_nvme_drives(drives, force=force)
+
+    def _render_nvme_drives(self, drives: list, force: bool = False):
         self.nvme_card.setVisible(bool(drives))
         if not drives:
             return
@@ -779,6 +897,24 @@ class AboutTab(QWidget):
         self.nvme_adv_container.setVisible(bool(self._advanced_mode))
         if not self._advanced_mode:
             return
+
+        render_sig = tuple(
+            (
+                d.get("device"),
+                bool(d.get("smart_available")),
+                d.get("tbw_tb"),
+                d.get("tbr_tb"),
+                d.get("power_on_hours"),
+                d.get("power_cycles"),
+                d.get("avail_spare_percent"),
+                d.get("media_errors"),
+                d.get("firmware"),
+            )
+            for d in drives
+        )
+        if not force and getattr(self, "_last_nvme_render_sig", None) == render_sig and self.nvme_adv_layout.count() > 0:
+            return
+        self._last_nvme_render_sig = render_sig
 
         while self.nvme_adv_layout.count():
             item = self.nvme_adv_layout.takeAt(0)
@@ -827,9 +963,17 @@ class AboutTab(QWidget):
         self.backend.set_eco_travel_config(**kwargs)
         self.preferences_changed.emit()
 
+    def _on_nvme_alert_toggled(self, checked: bool):
+        self.backend.set_nvme_temp_alert_enabled(checked)
+        self.preferences_changed.emit()
+
     def refresh_hardware_toggles(self):
-        """Sincroniza os switches de Fn-Lock, USB Always-On, Transição AC e Modo Economia."""
+        """Sincroniza os switches de Fn-Lock, USB Always-On, Transição AC, Alerta SSD e Modo Economia."""
         feat = self.backend.features
+        if feat.nvme_health and hasattr(self, "sw_nvme_alert"):
+            self.sw_nvme_alert.blockSignals(True)
+            self.sw_nvme_alert.setChecked(self.backend.get_nvme_temp_alert_enabled())
+            self.sw_nvme_alert.blockSignals(False)
         if hasattr(self, "sw_auto_power"):
             self.sw_auto_power.blockSignals(True)
             self.sw_auto_power.setChecked(self.backend.get_auto_power_transition())
@@ -961,8 +1105,15 @@ class AboutTab(QWidget):
             self.btn_install_udev.setIcon(QIcon(os.path.join(ICON_DIR, "shield.svg")))
 
     def update_kde_integration_status(self):
-        """Atualiza status visual da instalação do Plasmoid KDE 6 e KRunner D-Bus."""
+        """Atualiza status visual da integração KDE Plasma 6 e Waybar/Hyprland/Sway."""
         if not hasattr(self, "kde_badge"):
+            return
+        is_kde = self.backend.is_kde_plasma_session()
+        if hasattr(self, "kde_btns_widget"):
+            self.kde_btns_widget.setVisible(is_kde)
+        if not is_kde:
+            self.kde_badge.setText("WAYBAR / WM")
+            self.kde_badge.setColor(ThemeTokens.BG_CARD_HOVER, ThemeTokens.ACCENT_STEEL)
             return
         pl_ok = self.backend.is_kde_plasmoid_installed()
         kr_ok = self.backend.is_krunner_plugin_installed()
@@ -980,6 +1131,26 @@ class AboutTab(QWidget):
         )
         self.btn_install_krunner.setText(
             "Reinstalar Plugin KRunner (Alt+Espaço)" if kr_ok else "Ativar Plugin KRunner (Alt+Espaço)"
+        )
+
+    def _on_language_changed(self, _idx: int = 0):
+        lang = str(self.combo_ui_language.currentData() or "pt_BR")
+        self.backend.set_ui_language(lang)
+        self.language_changed.emit(lang)
+
+    def _on_theme_changed(self, _idx: int = 0):
+        tid = str(self.combo_ui_theme.currentData() or "obsidian")
+        self.backend.set_ui_theme(tid)
+        self.theme_changed.emit(tid)
+
+    def _copy_waybar_action(self):
+        snippet = self.backend.get_waybar_config_snippet()
+        cb = QApplication.clipboard()
+        if cb is not None:
+            cb.setText(snippet)
+        self.toast_requested.emit(
+            "Config Waybar / Hyprland / Sway copiada para a área de transferência!",
+            ThemeTokens.BORDER_CYAN,
         )
 
     def _install_plasmoid_action(self):
@@ -1012,6 +1183,10 @@ class AboutTab(QWidget):
         """Aguarda threads de checagem assíncrona antes de encerrar a janela."""
         if self._update_worker and self._update_worker.isRunning():
             self._update_worker.wait(1500)
+        if self._update_action_worker and self._update_action_worker.isRunning():
+            self._update_action_worker.wait(1500)
+        if self._nvme_worker and self._nvme_worker.isRunning():
+            self._nvme_worker.wait(1500)
 
     def refresh_preferences_ui(self):
         """Sincroniza combos e switches de preferências com o backend após reset ou importação."""
@@ -1034,6 +1209,18 @@ class AboutTab(QWidget):
         self.sw_minimize_to_tray.blockSignals(True)
         self.sw_minimize_to_tray.setChecked(self.backend.get_minimize_to_tray())
         self.sw_minimize_to_tray.blockSignals(False)
+
+        self.combo_ui_language.blockSignals(True)
+        li = self.combo_ui_language.findData(self.backend.get_ui_language())
+        if li >= 0:
+            self.combo_ui_language.setCurrentIndex(li)
+        self.combo_ui_language.blockSignals(False)
+
+        self.combo_ui_theme.blockSignals(True)
+        ti = self.combo_ui_theme.findData(self.backend.get_ui_theme())
+        if ti >= 0:
+            self.combo_ui_theme.setCurrentIndex(ti)
+        self.combo_ui_theme.blockSignals(False)
 
         self.combo_ac_profile.blockSignals(True)
         ac_i = self.combo_ac_profile.findData(self.backend.get_ac_profile())
@@ -1101,7 +1288,7 @@ class AboutTab(QWidget):
             return
         ok, msg = self.backend.export_settings(dst)
         if ok:
-            QMessageBox.information(self, "Backup Exportado", msg)
+            self.toast_requested.emit(msg, ThemeTokens.STATUS_GREEN)
         else:
             QMessageBox.critical(self, "Erro no Backup", msg)
 
@@ -1141,30 +1328,140 @@ class AboutTab(QWidget):
         elif res.get("up_to_date"):
             QMessageBox.information(self, "Ducksvantage Atualizado", msg)
         else:
-            ref = res.get("remote_sha") or res.get("remote_version") or "N/A"
-            dt = res.get("remote_date") or ""
-            hdr = f"{ref} em {dt}" if dt else str(ref)
-            det = res.get("remote_message") or "Nova versão publicada."
-            extra = f"\n\nDetalhes ({hdr}):\n{det}\n\nRepositório: {res.get('url')}"
-            QMessageBox.information(self, "Atualização Disponível", msg + extra)
+            self._show_update_dialog(res)
+
+    def _install_cmd_hint(self, install_type: str, downloaded_path: str) -> str:
+        if install_type == "deb":
+            return f'sudo apt install "{downloaded_path}"'
+        if install_type == "rpm":
+            return f'sudo dnf install "{downloaded_path}"'
+        if install_type == "arch":
+            return f'sudo pacman -U "{downloaded_path}"'
+        if downloaded_path.lower().endswith(".appimage"):
+            return f'chmod +x "{downloaded_path}" && "{downloaded_path}"'
+        return downloaded_path
+
+    def _show_update_dialog(self, res: dict):
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Atualização Disponível • Ducksvantage")
+        dlg.resize(620, 430)
+        dlg.setStyleSheet(
+            f"QDialog {{ background-color: {ThemeTokens.BG_SURFACE_DEEP}; color: {ThemeTokens.TEXT_WHITE_100}; }}"
+        )
+        v = QVBoxLayout(dlg)
+        v.setContentsMargins(18, 16, 18, 16)
+        v.setSpacing(12)
+
+        ref = res.get("remote_sha") or res.get("remote_version") or "N/A"
+        dt = res.get("remote_date") or ""
+        hdr = f"{ref} ({dt})" if dt else str(ref)
+        lbl_msg = QLabel(f"{res.get('message', '')}\nVersão/Referência: {hdr}")
+        lbl_msg.setWordWrap(True)
+        lbl_msg.setFont(QFont(ThemeTokens.FONT_NAME, 10, QFont.Weight.DemiBold))
+        lbl_msg.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100};")
+        v.addWidget(lbl_msg)
+
+        notes_box = QPlainTextEdit()
+        notes_box.setReadOnly(True)
+        notes_txt = (res.get("release_notes") or res.get("remote_message") or "Consulte a página do GitHub para ver o changelog.").strip()
+        notes_box.setPlainText(notes_txt)
+        notes_box.setStyleSheet(
+            f"QPlainTextEdit {{ background-color: {ThemeTokens.BG_CARD}; color: {ThemeTokens.TEXT_WHITE_80}; "
+            f"border: 1px solid {ThemeTokens.BORDER_DEFAULT}; border-radius: 6px; padding: 8px; font-size: 11px; }}"
+        )
+        v.addWidget(notes_box, stretch=1)
+
+        lbl_action_status = QLabel("")
+        lbl_action_status.setWordWrap(True)
+        lbl_action_status.setStyleSheet(f"color: {ThemeTokens.BORDER_CYAN}; font-size: 11px;")
+        lbl_action_status.setVisible(False)
+        v.addWidget(lbl_action_status)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+        install_type = str(res.get("install_type") or "source")
+        rec_asset = res.get("recommended_asset")
+        sha_url = str(res.get("sha256_url") or "")
+        release_url = str(res.get("release_url") or res.get("url") or "")
+
+        btn_primary = None
+        if install_type == "git":
+            btn_primary = QPushButton("Atualizar via Git (git pull)")
+        elif isinstance(rec_asset, dict) and rec_asset.get("url"):
+            btn_primary = QPushButton(f"Baixar {rec_asset.get('name')}")
+
+        btn_copy_cmd = QPushButton("Copiar Comando")
+        btn_copy_cmd.setProperty("class", "secondaryButton")
+        btn_copy_cmd.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_copy_cmd.setVisible(False)
+
+        if btn_primary is not None:
+            btn_primary.setProperty("class", "primaryButton")
+            btn_primary.setCursor(Qt.CursorShape.PointingHandCursor)
+
+            def _start_update_action():
+                if self._update_action_worker and self._update_action_worker.isRunning():
+                    return
+                btn_primary.setEnabled(False)
+                lbl_action_status.setVisible(True)
+                lbl_action_status.setText("Atualizando via git pull..." if install_type == "git" else f"Baixando {rec_asset.get('name')}...")
+                mode = "git" if install_type == "git" else "download"
+                self._update_action_worker = UpdateActionWorker(
+                    self.backend, mode=mode, asset=rec_asset, sha256_url=sha_url, parent=self
+                )
+
+                def _on_done(ok_act: bool, act_msg: str, dl_path: str):
+                    if not dlg.isVisible():
+                        return
+                    btn_primary.setEnabled(True)
+                    lbl_action_status.setStyleSheet(
+                        f"color: {ThemeTokens.STATUS_GREEN if ok_act else ThemeTokens.STATUS_WARNING}; font-size: 11px;"
+                    )
+                    if ok_act and dl_path:
+                        cmd_hint = self._install_cmd_hint(install_type, dl_path)
+                        lbl_action_status.setText(f"{act_msg}\nInstalar: {cmd_hint}")
+                        btn_copy_cmd.setVisible(True)
+                        try:
+                            btn_copy_cmd.clicked.disconnect()
+                        except Exception:
+                            pass
+                        btn_copy_cmd.clicked.connect(lambda: QApplication.clipboard() and QApplication.clipboard().setText(cmd_hint))
+                    else:
+                        lbl_action_status.setText(act_msg)
+
+                self._update_action_worker.finished_action.connect(_on_done)
+                self._update_action_worker.start()
+
+            btn_primary.clicked.connect(_start_update_action)
+            btn_row.addWidget(btn_primary)
+
+        btn_row.addWidget(btn_copy_cmd)
+
+        btn_open = QPushButton("Abrir no GitHub")
+        btn_open.setProperty("class", "secondaryButton")
+        btn_open.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_open.clicked.connect(lambda: release_url and QDesktopServices.openUrl(QUrl(release_url)))
+        btn_row.addWidget(btn_open)
+
+        btn_row.addStretch()
+        btn_close = QPushButton("Fechar")
+        btn_close.setProperty("class", "secondaryButton")
+        btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_close.clicked.connect(dlg.accept)
+        btn_row.addWidget(btn_close)
+
+        v.addLayout(btn_row)
+        dlg.exec()
 
     def _copy_diagnostic_action(self):
         report = self.backend.generate_hardware_diagnostic_report()
         clipboard = QApplication.clipboard()
         if clipboard:
             clipboard.setText(report)
-            QMessageBox.information(
-                self, "Diagnóstico Copiado",
-                "O relatório técnico de hardware e kernel (sem dados pessoais) foi copiado para a área de transferência."
-            )
+            self.toast_requested.emit("Relatório técnico de diagnóstico copiado!", ThemeTokens.BORDER_CYAN)
 
     def _copy_rules_action(self):
         clipboard = QApplication.clipboard()
         if clipboard:
             clipboard.setText(PermissionsManager.get_udev_rule_content())
-            QMessageBox.information(
-                self, "Regra UDEV Copiada",
-                "As regras UDEV foram copiadas para a área de transferência.\n"
-                "Clique no botão 'Atualizar / Instalar Regras UDEV' ou execute no terminal:\n"
-                "sudo ./install.sh  (ou sudo ./setup_udev.sh)"
-            )
+            self.toast_requested.emit("Regras UDEV copiadas! Instale via botão UDEV ou sudo ./setup_udev.sh", ThemeTokens.BORDER_CYAN)

@@ -3,11 +3,11 @@ Componentes Reutilizáveis de Interface para o Ducksvantage.
 Inclui Chave de Alternância (Toggle Switch), Pílulas de Status e Seletor de Sub-abas.
 """
 
-from typing import List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from core.qt_compat import (
     QWidget, QLabel, QFrame, QVBoxLayout, QHBoxLayout,
-    QPushButton, Qt, Signal, QColor, QPainter,
-    QBrush, QPen, QFont
+    QPushButton, QDialog, QLineEdit, QListWidget, QListWidgetItem,
+    QTimer, Qt, Signal, QColor, QPainter, QBrush, QPen, QFont
 )
 from ui.theme_tokens import ThemeTokens
 
@@ -199,3 +199,95 @@ class BasicModeHintBar(QFrame):
 
     def set_text(self, hint_text: str):
         self.label.setText(hint_text)
+
+
+class ToastBanner(QLabel):
+    """Notificação discreta inline dentro da janela principal (evita QMessageBox bloqueante)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setVisible(False)
+        self.setWordWrap(True)
+        self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self.hide)
+
+    def show_message(self, message: str, accent_color: str = ThemeTokens.ACCENT_STEEL, duration_ms: int = 2800):
+        self.setText(str(message or ""))
+        self.setStyleSheet(
+            f"background-color: {ThemeTokens.BG_POPUP}; color: {ThemeTokens.TEXT_WHITE_100}; "
+            f"border: 1px solid {accent_color}; border-radius: 8px; padding: 8px 14px; font-size: 11px; font-weight: 600;"
+        )
+        self.adjustSize()
+        if self.parent() is not None:
+            pw = self.parent().width()
+            ph = self.parent().height()
+            w = min(max(240, self.sizeHint().width()), max(240, pw - 40))
+            self.setFixedWidth(w)
+            h = self.sizeHint().height()
+            self.move(max(16, pw - w - 20), max(16, ph - h - 20))
+        self.show()
+        self.raise_()
+        self._timer.start(max(1000, int(duration_ms)))
+
+
+class CommandPaletteDialog(QDialog):
+    """Paleta rápida Ctrl+K para pular para abas ou disparar ações do app."""
+
+    def __init__(self, commands: List[Dict[str, Any]], parent=None):
+        super().__init__(parent)
+        self._commands = list(commands or [])
+        self.selected_command: Optional[Dict[str, Any]] = None
+        self.setWindowTitle("Ducksvantage • Busca Rápida (Ctrl+K)")
+        self.resize(500, 360)
+        self.setStyleSheet(
+            f"QDialog {{ background-color: {ThemeTokens.BG_SURFACE_DEEP}; color: {ThemeTokens.TEXT_WHITE_100}; }}"
+        )
+
+        v = QVBoxLayout(self)
+        v.setContentsMargins(14, 14, 14, 14)
+        v.setSpacing(10)
+
+        self.search_input = QLineEdit()
+        self.search_input.setPlaceholderText("Digite aba, perfil, preset ou controle (ex: mux, undervolt, waybar, max)...")
+        self.search_input.setFixedHeight(34)
+        self.search_input.textChanged.connect(self._filter_items)
+        self.search_input.returnPressed.connect(self._accept_selected)
+        v.addWidget(self.search_input)
+
+        self.list_widget = QListWidget()
+        self.list_widget.setStyleSheet(
+            f"QListWidget {{ background-color: {ThemeTokens.BG_CARD}; color: {ThemeTokens.TEXT_WHITE_100}; "
+            f"border: 1px solid {ThemeTokens.BORDER_DEFAULT}; border-radius: 6px; padding: 4px; font-size: 11px; }}"
+            f"QListWidget::item {{ padding: 7px 10px; border-radius: 4px; }}"
+            f"QListWidget::item:selected {{ background-color: {ThemeTokens.BG_CARD_ACTIVE}; color: {ThemeTokens.ACCENT_STEEL}; }}"
+        )
+        self.list_widget.itemActivated.connect(lambda _it: self._accept_selected())
+        v.addWidget(self.list_widget, stretch=1)
+
+        self._filter_items("")
+        self.search_input.setFocus()
+
+    def _filter_items(self, query: str):
+        q = str(query or "").strip().lower()
+        self.list_widget.clear()
+        for cmd in self._commands:
+            title = str(cmd.get("title", ""))
+            sub = str(cmd.get("subtitle", ""))
+            kws = str(cmd.get("keywords", ""))
+            hay = f"{title} {sub} {kws}".lower()
+            if q and q not in hay:
+                continue
+            item = QListWidgetItem(f"{title}  —  {sub}" if sub else title)
+            item.setData(Qt.ItemDataRole.UserRole, cmd)
+            self.list_widget.addItem(item)
+        if self.list_widget.count() > 0:
+            self.list_widget.setCurrentRow(0)
+
+    def _accept_selected(self):
+        cur = self.list_widget.currentItem()
+        if cur is None:
+            return
+        self.selected_command = cur.data(Qt.ItemDataRole.UserRole)
+        self.accept()

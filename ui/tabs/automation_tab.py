@@ -408,6 +408,48 @@ class AutomationTab(QWidget):
         add_row2.addWidget(btn_add_rule)
         add_v.addLayout(add_row2)
 
+        self.rule_opts_adv_widget = QWidget()
+        ro_v = QVBoxLayout(self.rule_opts_adv_widget)
+        ro_v.setContentsMargins(0, 2, 0, 0)
+        ro_v.setSpacing(6)
+
+        ro_row1 = QHBoxLayout()
+        ro_row1.setSpacing(12)
+        self.sw_rule_hz = ToggleSwitch(checked=False)
+        lbl_rhz = QLabel("Hz Máx")
+        lbl_rhz.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 10px;")
+        ro_row1.addWidget(lbl_rhz)
+        ro_row1.addWidget(self.sw_rule_hz)
+
+        self.sw_rule_tp = ToggleSwitch(checked=False)
+        lbl_rtp = QLabel("Touchpad")
+        lbl_rtp.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 10px;")
+        ro_row1.addWidget(lbl_rtp)
+        ro_row1.addWidget(self.sw_rule_tp)
+
+        self.sw_rule_wifi = ToggleSwitch(checked=False)
+        lbl_rwf = QLabel("Wi-Fi Latência")
+        lbl_rwf.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 10px;")
+        ro_row1.addWidget(lbl_rwf)
+        ro_row1.addWidget(self.sw_rule_wifi)
+        ro_row1.addStretch()
+        ro_v.addLayout(ro_row1)
+
+        ro_row2 = QHBoxLayout()
+        ro_row2.setSpacing(8)
+        self.edit_rule_pre_cmd = QLineEdit()
+        self.edit_rule_pre_cmd.setPlaceholderText("Comando ao abrir (opcional)")
+        self.edit_rule_pre_cmd.setFixedHeight(26)
+        ro_row2.addWidget(self.edit_rule_pre_cmd, stretch=1)
+        self.edit_rule_post_cmd = QLineEdit()
+        self.edit_rule_post_cmd.setPlaceholderText("Comando ao fechar (opcional)")
+        self.edit_rule_post_cmd.setFixedHeight(26)
+        ro_row2.addWidget(self.edit_rule_post_cmd, stretch=1)
+        ro_v.addLayout(ro_row2)
+
+        self.rule_opts_adv_widget.setVisible(bool(self._advanced_mode))
+        add_v.addWidget(self.rule_opts_adv_widget)
+
         rules_layout.addWidget(add_rule_box)
 
         self.rules_list_container = QWidget()
@@ -479,6 +521,96 @@ class AutomationTab(QWidget):
             remap_layout.addWidget(row_frame)
 
         keys_layout.addWidget(self.remap_card)
+
+        # =====================================================================
+        # 3.5 Gatilhos Automáticos (Bateria Baixa & Horário Silencioso)
+        # =====================================================================
+        trig_cfg = self.backend.get_automation_triggers_config()
+        self.triggers_card = QFrame()
+        self.triggers_card.setProperty("class", "card")
+        trig_l = QVBoxLayout(self.triggers_card)
+        trig_l.setContentsMargins(18, 16, 18, 16)
+        trig_l.setSpacing(10)
+
+        trig_hdr = QLabel("Gatilhos Automáticos (Bateria Baixa & Horário Silencioso)")
+        trig_hdr.setWordWrap(True)
+        trig_hdr.setFont(QFont(ThemeTokens.FONT_NAME, 12, QFont.Weight.DemiBold))
+        trig_hdr.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100};")
+        trig_l.addWidget(trig_hdr)
+
+        low_bat_box = QFrame()
+        low_bat_box.setProperty("class", "subBox")
+        lb_row = QHBoxLayout(low_bat_box)
+        lb_row.setContentsMargins(14, 10, 14, 10)
+        lb_row.setSpacing(10)
+        lb_lbl = QLabel("Ativar Modo Viagem automaticamente na bateria abaixo de:")
+        lb_lbl.setWordWrap(True)
+        lb_lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100}; font-size: 11px;")
+        lb_row.addWidget(lb_lbl, stretch=1)
+        self.combo_low_bat_thr = QComboBox()
+        self.combo_low_bat_thr.setFixedHeight(28)
+        for pct in (10, 15, 20, 25, 30):
+            self.combo_low_bat_thr.addItem(f"{pct}%", pct)
+        lbi = self.combo_low_bat_thr.findData(trig_cfg["low_battery_eco_threshold"])
+        if lbi >= 0:
+            self.combo_low_bat_thr.setCurrentIndex(lbi)
+        self.combo_low_bat_thr.currentIndexChanged.connect(self._on_triggers_changed)
+        lb_row.addWidget(self.combo_low_bat_thr)
+        self.sw_low_bat_eco = ToggleSwitch(checked=trig_cfg["low_battery_eco_enabled"])
+        self.sw_low_bat_eco.toggled.connect(self._on_triggers_changed)
+        lb_row.addWidget(self.sw_low_bat_eco)
+        low_bat_box.setVisible(bool(feat.battery and feat.eco_travel))
+        trig_l.addWidget(low_bat_box)
+
+        qh_box = QFrame()
+        qh_box.setProperty("class", "subBox")
+        qh_v = QVBoxLayout(qh_box)
+        qh_v.setContentsMargins(14, 10, 14, 10)
+        qh_v.setSpacing(8)
+        qh_top = QHBoxLayout()
+        qh_top.setSpacing(10)
+        qh_lbl = QLabel("Horário Silencioso (forçar modo Silencioso automaticamente):")
+        qh_lbl.setWordWrap(True)
+        qh_lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100}; font-size: 11px;")
+        qh_top.addWidget(qh_lbl, stretch=1)
+        self.sw_quiet_hours = ToggleSwitch(checked=trig_cfg["quiet_hours_enabled"])
+        self.sw_quiet_hours.toggled.connect(self._on_triggers_changed)
+        qh_top.addWidget(self.sw_quiet_hours)
+        qh_v.addLayout(qh_top)
+
+        qh_times = QHBoxLayout()
+        qh_times.setSpacing(8)
+        lbl_from = QLabel("De:")
+        lbl_from.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 11px;")
+        qh_times.addWidget(lbl_from)
+        self.edit_quiet_start = QLineEdit(trig_cfg["quiet_hours_start"])
+        self.edit_quiet_start.setMaximumWidth(70)
+        self.edit_quiet_start.setFixedHeight(26)
+        self.edit_quiet_start.editingFinished.connect(self._on_triggers_changed)
+        qh_times.addWidget(self.edit_quiet_start)
+
+        lbl_to = QLabel("Até:")
+        lbl_to.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 11px;")
+        qh_times.addWidget(lbl_to)
+        self.edit_quiet_end = QLineEdit(trig_cfg["quiet_hours_end"])
+        self.edit_quiet_end.setMaximumWidth(70)
+        self.edit_quiet_end.setFixedHeight(26)
+        self.edit_quiet_end.editingFinished.connect(self._on_triggers_changed)
+        qh_times.addWidget(self.edit_quiet_end)
+
+        self.sw_quiet_rgb_off = ToggleSwitch(checked=trig_cfg["quiet_hours_rgb_off"])
+        self.sw_quiet_rgb_off.toggled.connect(self._on_triggers_changed)
+        lbl_qrgb = QLabel("Apagar RGB")
+        lbl_qrgb.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 11px;")
+        lbl_qrgb.setVisible(bool(feat.rgb_keyboard))
+        self.sw_quiet_rgb_off.setVisible(bool(feat.rgb_keyboard))
+        qh_times.addWidget(lbl_qrgb)
+        qh_times.addWidget(self.sw_quiet_rgb_off)
+        qh_times.addStretch()
+        qh_v.addLayout(qh_times)
+        trig_l.addWidget(qh_box)
+
+        keys_layout.addWidget(self.triggers_card)
         keys_layout.addStretch()
 
         # =====================================================================
@@ -551,6 +683,8 @@ class AutomationTab(QWidget):
         self.game_vrr_row_widget.setVisible(bool(self._advanced_mode and feat.refresh_rate))
         self.game_ignore_box.setVisible(bool(self._advanced_mode))
         self.add_rule_box.setVisible(bool(self._advanced_mode))
+        if hasattr(self, "rule_opts_adv_widget"):
+            self.rule_opts_adv_widget.setVisible(bool(self._advanced_mode))
         self.rules_list_container.setVisible(bool(self._advanced_mode))
         self.session_hist_card.setVisible(bool(self._advanced_mode and feat.platform_profile and self._supported_profiles))
         self.basic_hint_card.setVisible(not self._advanced_mode)
@@ -585,7 +719,7 @@ class AutomationTab(QWidget):
             self.sub_tabs.set_current_index(first_vis)
             self.sub_stack.setCurrentIndex(first_vis)
 
-    def refresh_automation_state(self):
+    def refresh_automation_state(self, sync_key_widgets: bool = True):
         game_auto_on = self.backend.get_game_auto_switch()
         if hasattr(self, "sw_game_auto_master"):
             self.sw_game_auto_master.blockSignals(True)
@@ -603,12 +737,13 @@ class AutomationTab(QWidget):
             self.app_rules_badge.setText("AUTO-SWITCH ATIVO")
             self.app_rules_badge.setColor(ThemeTokens.BG_CARD_HOVER, ThemeTokens.STATUS_GREEN)
 
-        self.combo_game_target_profile.blockSignals(True)
-        cur_gt = self.backend.get_game_target_profile()
-        gt_idx = self.combo_game_target_profile.findData(cur_gt)
-        if gt_idx >= 0:
-            self.combo_game_target_profile.setCurrentIndex(gt_idx)
-        self.combo_game_target_profile.blockSignals(False)
+        if not self.combo_game_target_profile.view().isVisible():
+            self.combo_game_target_profile.blockSignals(True)
+            cur_gt = self.backend.get_game_target_profile()
+            gt_idx = self.combo_game_target_profile.findData(cur_gt)
+            if gt_idx >= 0:
+                self.combo_game_target_profile.setCurrentIndex(gt_idx)
+            self.combo_game_target_profile.blockSignals(False)
 
         self.sw_game_refresh_max.blockSignals(True)
         self.sw_game_refresh_max.setChecked(self.backend.get_game_auto_refresh_max())
@@ -623,20 +758,43 @@ class AutomationTab(QWidget):
             self.sw_game_wifi_low_latency.setChecked(self.backend.get_game_auto_wifi_low_latency())
             self.sw_game_wifi_low_latency.blockSignals(False)
 
-        self.combo_game_target_preset.blockSignals(True)
-        cur_gp = self.backend.get_game_target_preset_id()
-        gp_idx = self.combo_game_target_preset.findData(cur_gp)
-        self.combo_game_target_preset.setCurrentIndex(gp_idx if gp_idx >= 0 else 0)
-        self.combo_game_target_preset.blockSignals(False)
+        if not self.combo_game_target_preset.view().isVisible():
+            self.combo_game_target_preset.blockSignals(True)
+            cur_gp = self.backend.get_game_target_preset_id()
+            gp_idx = self.combo_game_target_preset.findData(cur_gp)
+            self.combo_game_target_preset.setCurrentIndex(gp_idx if gp_idx >= 0 else 0)
+            self.combo_game_target_preset.blockSignals(False)
 
-        self.combo_game_vrr.blockSignals(True)
-        cur_gvrr = self.backend.get_game_vrr_policy()
-        gv_idx = self.combo_game_vrr.findData(cur_gvrr)
-        self.combo_game_vrr.setCurrentIndex(gv_idx if gv_idx >= 0 else 0)
-        self.combo_game_vrr.blockSignals(False)
+        if not self.combo_game_vrr.view().isVisible():
+            self.combo_game_vrr.blockSignals(True)
+            cur_gvrr = self.backend.get_game_vrr_policy()
+            gv_idx = self.combo_game_vrr.findData(cur_gvrr)
+            self.combo_game_vrr.setCurrentIndex(gv_idx if gv_idx >= 0 else 0)
+            self.combo_game_vrr.blockSignals(False)
 
         self._refresh_evdev_status_badge()
-        self._sync_key_mapping_widgets()
+        if sync_key_widgets:
+            self._sync_key_mapping_widgets()
+        if hasattr(self, "sw_low_bat_eco"):
+            tcfg = self.backend.get_automation_triggers_config()
+            self.sw_low_bat_eco.blockSignals(True)
+            self.sw_low_bat_eco.setChecked(tcfg["low_battery_eco_enabled"])
+            self.sw_low_bat_eco.blockSignals(False)
+            lbi = self.combo_low_bat_thr.findData(tcfg["low_battery_eco_threshold"])
+            if lbi >= 0:
+                self.combo_low_bat_thr.blockSignals(True)
+                self.combo_low_bat_thr.setCurrentIndex(lbi)
+                self.combo_low_bat_thr.blockSignals(False)
+            self.sw_quiet_hours.blockSignals(True)
+            self.sw_quiet_hours.setChecked(tcfg["quiet_hours_enabled"])
+            self.sw_quiet_hours.blockSignals(False)
+            if not self.edit_quiet_start.hasFocus():
+                self.edit_quiet_start.setText(tcfg["quiet_hours_start"])
+            if not self.edit_quiet_end.hasFocus():
+                self.edit_quiet_end.setText(tcfg["quiet_hours_end"])
+            self.sw_quiet_rgb_off.blockSignals(True)
+            self.sw_quiet_rgb_off.setChecked(tcfg["quiet_hours_rgb_off"])
+            self.sw_quiet_rgb_off.blockSignals(False)
         self._rebuild_game_session_history()
 
     def _populate_app_rule_profile_combo(self):
@@ -662,11 +820,26 @@ class AutomationTab(QWidget):
     def _rebuild_game_session_history(self):
         if not hasattr(self, "session_hist_list_layout"):
             return
+        hist = list(reversed(self.backend.get_game_session_history()))[:8]
+        sig = tuple(
+            (
+                str(s.get("timestamp", "")),
+                str(s.get("game", "")),
+                int(s.get("duration_sec", 0)),
+                float(s.get("peak_cpu_c", 0.0)),
+                float(s.get("peak_gpu_c", 0.0)),
+                float(s.get("avg_power_w", 0.0)),
+            )
+            for s in hist
+        )
+        if getattr(self, "_last_session_hist_sig", None) == sig and self.session_hist_list_layout.count() > 0:
+            return
+        self._last_session_hist_sig = sig
+
         while self.session_hist_list_layout.count():
             item = self.session_hist_list_layout.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
-        hist = list(reversed(self.backend.get_game_session_history()))[:8]
         cnt = len(hist)
         self.session_hist_badge.setText(f"{cnt} {'SESSÃO' if cnt == 1 else 'SESSÕES'}")
         if not hist:
@@ -698,6 +871,7 @@ class AutomationTab(QWidget):
 
     def _on_clear_session_history(self):
         self.backend.clear_game_session_history()
+        self._last_session_hist_sig = None
         self._rebuild_game_session_history()
 
     # =========================================================================
@@ -778,20 +952,40 @@ class AutomationTab(QWidget):
 
             self.rules_list_layout.addWidget(row_f)
 
+    def _on_triggers_changed(self, _val=None):
+        self.backend.set_automation_triggers_config(
+            low_battery_eco_enabled=self.sw_low_bat_eco.isChecked(),
+            low_battery_eco_threshold=int(self.combo_low_bat_thr.currentData() or 20),
+            quiet_hours_enabled=self.sw_quiet_hours.isChecked(),
+            quiet_hours_start=self.edit_quiet_start.text().strip(),
+            quiet_hours_end=self.edit_quiet_end.text().strip(),
+            quiet_hours_rgb_off=self.sw_quiet_rgb_off.isChecked(),
+        )
+
     def _on_add_app_rule(self):
         exec_name = self.combo_app_exec.currentText().strip()
         label_txt = self.edit_app_label.text().strip()
         raw_choice = str(self.combo_app_profile.currentData() or "performance")
+        extra_kw = {
+            "refresh_max": bool(hasattr(self, "sw_rule_hz") and self.sw_rule_hz.isChecked()),
+            "lock_touchpad": bool(hasattr(self, "sw_rule_tp") and self.sw_rule_tp.isChecked()),
+            "wifi_low_latency": bool(hasattr(self, "sw_rule_wifi") and self.sw_rule_wifi.isChecked()),
+            "pre_cmd": self.edit_rule_pre_cmd.text().strip() if hasattr(self, "edit_rule_pre_cmd") else "",
+            "post_cmd": self.edit_rule_post_cmd.text().strip() if hasattr(self, "edit_rule_post_cmd") else "",
+        }
         if raw_choice.startswith("preset:"):
             pid = raw_choice.split(":", 1)[1]
-            ok, msg = self.backend.add_app_power_rule(exec_name, "performance", label_txt, preset_id=pid)
+            ok, msg = self.backend.add_app_power_rule(exec_name, "performance", label_txt, preset_id=pid, **extra_kw)
         else:
-            ok, msg = self.backend.add_app_power_rule(exec_name, raw_choice, label_txt)
+            ok, msg = self.backend.add_app_power_rule(exec_name, raw_choice, label_txt, **extra_kw)
         if not ok:
             QMessageBox.warning(self, "Regra de Aplicativo", msg)
             return
         self.combo_app_exec.setEditText("")
         self.edit_app_label.clear()
+        if hasattr(self, "edit_rule_pre_cmd"):
+            self.edit_rule_pre_cmd.clear()
+            self.edit_rule_post_cmd.clear()
         self._rebuild_app_rules_list()
 
     def _on_toggle_app_rule(self, exec_name: str, enabled: bool):
@@ -1186,26 +1380,32 @@ class AutomationTab(QWidget):
                 continue
             w["cfg"] = dict(cfg)
             cap_btn: KeyCaptureButton = w["cap_btn"]
-            cap_btn.set_shortcut_state(
-                str(cfg.get("qt_shortcut", "")),
-                evdev_code=int(cfg.get("evdev_code", 0) or 0),
-                evdev_modifiers=list(cfg.get("evdev_modifiers") or []),
-            )
+            if not getattr(cap_btn, "_capturing", False):
+                cap_btn.set_shortcut_state(
+                    str(cfg.get("qt_shortcut", "")),
+                    evdev_code=int(cfg.get("evdev_code", 0) or 0),
+                    evdev_modifiers=list(cfg.get("evdev_modifiers") or []),
+                )
             combo: QComboBox = w["combo"]
             cur_act = str(cfg.get("action", "cycle_profile"))
-            combo.blockSignals(True)
-            combo.clear()
-            for act_id, act_label in self._get_supported_key_actions(cur_act):
-                combo.addItem(act_label, act_id)
-            idx = combo.findData(cur_act)
-            if idx >= 0:
-                combo.setCurrentIndex(idx)
-            combo.blockSignals(False)
+            if not combo.view().isVisible():
+                desired_items = self._get_supported_key_actions(cur_act)
+                existing_items = [(combo.itemData(i), combo.itemText(i)) for i in range(combo.count())]
+                combo.blockSignals(True)
+                if existing_items != desired_items:
+                    combo.clear()
+                    for act_id, act_label in desired_items:
+                        combo.addItem(act_label, act_id)
+                idx = combo.findData(cur_act)
+                if idx >= 0 and combo.currentIndex() != idx:
+                    combo.setCurrentIndex(idx)
+                combo.blockSignals(False)
 
-            w["cmd_edit"].blockSignals(True)
-            w["cmd_edit"].setText(str(cfg.get("custom_command", "")))
-            w["cmd_edit"].setVisible(bool(self._advanced_mode and cur_act == "custom_command"))
-            w["cmd_edit"].blockSignals(False)
+            if not w["cmd_edit"].hasFocus():
+                w["cmd_edit"].blockSignals(True)
+                w["cmd_edit"].setText(str(cfg.get("custom_command", "")))
+                w["cmd_edit"].setVisible(bool(self._advanced_mode and cur_act == "custom_command"))
+                w["cmd_edit"].blockSignals(False)
 
             sw: ToggleSwitch = w["switch"]
             sw.blockSignals(True)

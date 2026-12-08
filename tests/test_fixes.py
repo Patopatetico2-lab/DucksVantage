@@ -378,7 +378,7 @@ class TestDucksVantageFixes(unittest.TestCase):
     # 10. Ciclo Completo Fn+Q (inclui retorno ao Modo Silencioso após Max-Power)
     # -------------------------------------------------------------------------
     def test_fn_q_cycle_reaches_low_power_after_max_power_promotion(self):
-        """Quando Fn+Q promove low-power para max-power, o próximo toque deve entrar em low-power antes de balanced."""
+        """Mudanças externas no platform_profile (Fn+Q, GNOME, KDE, powerprofilesctl) são respeitadas 1:1 sem sequestro."""
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_pp = os.path.join(tmpdir, "profile")
             with open(tmp_pp, "w", encoding="utf-8") as f:
@@ -394,30 +394,26 @@ class TestDucksVantageFixes(unittest.TestCase):
             self.backend.features.max_power_profile = True
 
             with patch.object(self.backend, "get_platform_profile_choices", return_value=["low-power", "balanced", "performance", "max-power", "custom"]):
-                # 1. EC passa de balanced -> performance
+                # 1. Externo passa de balanced -> performance
                 with open(tmp_pp, "w", encoding="utf-8") as f:
                     f.write("performance\n")
                 ev1 = self.backend.fast_poll_changes()
                 self.assertEqual([e["new"] for e in ev1 if e["type"] == "profile_changed"], ["performance"])
 
-                # 2. EC tenta ciclar performance -> low-power: app promove para max-power
+                # 2. Externo (ex: GNOME power-saver) muda de performance -> low-power: DEVE respeitar low-power!
                 with open(tmp_pp, "w", encoding="utf-8") as f:
                     f.write("low-power\n")
                 ev2 = self.backend.fast_poll_changes()
-                self.assertEqual([e["new"] for e in ev2 if e["type"] == "profile_changed"], ["max-power"])
-                with open(tmp_pp, "r", encoding="utf-8") as f:
-                    self.assertEqual(f.read().strip(), "max-power")
-
-                # 3. Próximo Fn+Q: EC escreve balanced, app redireciona para low-power (Silencioso)!
-                with open(tmp_pp, "w", encoding="utf-8") as f:
-                    f.write("balanced\n")
-                ev3 = self.backend.fast_poll_changes()
-                self.assertEqual([e["new"] for e in ev3 if e["type"] == "profile_changed"], ["low-power"])
+                self.assertEqual([e["new"] for e in ev2 if e["type"] == "profile_changed"], ["low-power"])
                 with open(tmp_pp, "r", encoding="utf-8") as f:
                     self.assertEqual(f.read().strip(), "low-power")
-                self.assertEqual(self.backend._last_profile, "low-power")
 
-                # 4. Próximo Fn+Q: EC escreve balanced e app entra em balanced normalmente
+                # 3. Externo entra em max-power diretamente e depois volta para balanced sem sequestro
+                with open(tmp_pp, "w", encoding="utf-8") as f:
+                    f.write("max-power\n")
+                ev3 = self.backend.fast_poll_changes()
+                self.assertEqual([e["new"] for e in ev3 if e["type"] == "profile_changed"], ["max-power"])
+
                 with open(tmp_pp, "w", encoding="utf-8") as f:
                     f.write("balanced\n")
                 ev4 = self.backend.fast_poll_changes()
@@ -513,7 +509,8 @@ class TestDucksVantageFixes(unittest.TestCase):
             "/sys/class/input/event18/device/name": "CIRQ1080:00 0488:107B Mouse",
             "/sys/class/input/event19/device/name": "CIRQ1080:00 0488:107B Touchpad",
         }
-        with patch("glob.glob", return_value=list(names.keys())), \
+        with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "KDE", "DESKTOP_SESSION": "plasma"}, clear=False), \
+             patch("glob.glob", return_value=list(names.keys())), \
              patch.object(self.backend, "_read_file_text", side_effect=lambda p: names.get(p, "")), \
              patch("shutil.which", side_effect=lambda c: "/usr/bin/qdbus6" if c == "qdbus6" else None):
             self.backend._scan_touchpad()
@@ -662,6 +659,7 @@ class TestDucksVantageFixes(unittest.TestCase):
                 fh.write("85000\n")
             self.backend.paths.fan1_input = f1
             self.backend.paths.fan2_input = None
+            self.backend.paths.fan_mode = None
             self.backend.paths.cpu_temp_input = t1
             fm = self.backend.get_fan_metrics()
             self.assertIn("indisponível", fm.status_label)
@@ -987,19 +985,28 @@ class TestDucksVantageFixes(unittest.TestCase):
                     fh.write(v)
 
             self.backend.paths.battery_dir = bat_dir
+            self.backend.paths.adapter_online = None
+            self.backend.paths.conservation_mode = None
             self.backend.features.battery = True
             self.backend.features.conservation_mode = True
             self.backend.features.rapid_charge = False
 
-            # Sem arquivo 'temp' na bateria -> não inventa temperatura e não dispara alerta térmico
-            info = self.backend.get_battery_info()
-            self.assertFalse(info.temperature_available)
-            self.assertEqual(info.temperature_c, 0.0)
-            self.assertEqual(info.estimated_minutes, 120)
-            self.assertIn("2h 00min restantes", info.estimated_label)
+            # Sem arquivo 'temp' na bateria e descarregando -> não inventa temperatura e não dispara alerta térmico nem 80%
+            with patch.object(self.backend, "get_conservation_mode", return_value=False), \
+                 patch.object(self.backend, "_get_ac_online", return_value=0):
+                info = self.backend.get_battery_info()
+                self.assertFalse(info.temperature_available)
+                self.assertEqual(info.temperature_c, 0.0)
+                self.assertEqual(info.estimated_minutes, 120)
+                self.assertIn("2h 00min restantes", info.estimated_label)
 
-            self.backend.set_battery_alert_settings(True, True, 36.0, temp_alert_enabled=True)
-            self.assertEqual(self.backend.check_battery_smart_alerts(), [])
+                self.backend.set_battery_alert_settings(True, True, 36.0, temp_alert_enabled=True)
+                self.assertEqual(self.backend.check_battery_smart_alerts(), [])
+
+            # Mesmo com AC=1 e Conservação=1, status='Discharging' não dispara falso alerta de carga pausada em 80%
+            with patch.object(self.backend, "get_conservation_mode", return_value=True), \
+                 patch.object(self.backend, "_get_ac_online", return_value=1):
+                self.assertEqual(self.backend.check_battery_smart_alerts(), [])
 
             # Com arquivo 'temp' real (43.5°C = 435 décimos) -> lê 43.5 e respeita switch térmico independente
             with open(os.path.join(bat_dir, "temp"), "w", encoding="utf-8") as fh:
@@ -1565,6 +1572,279 @@ class TestDucksVantageFixes(unittest.TestCase):
         self.assertEqual(btn.text(), "Meta+Shift+F23")
         self.assertEqual(btn.evdev_code, 193)
         self.assertEqual(btn.evdev_modifiers, ["Meta", "Shift"])
+
+    # -------------------------------------------------------------------------
+    # 38. Regressões de bugs reais corrigidos (GameMode, Profile, Tray, UI)
+    # -------------------------------------------------------------------------
+    def test_gamemode_client_count_zero_not_false_positive(self):
+        """gdbus retornando '(<uint32 0>,)' não deve extrair '32' de uint32."""
+        fake_proc = MagicMock()
+        fake_proc.info = {"name": "gamemoded", "cmdline": ["gamemoded"]}
+        self.backend._last_game_scan_time = 0.0
+        self.backend._cached_running_game = None
+        with patch("psutil.process_iter", return_value=[fake_proc]), \
+             patch("shutil.which", side_effect=lambda c: "/usr/bin/gdbus" if c == "gdbus" else None), \
+             patch("core.backend.subprocess.run", return_value=MagicMock(returncode=0, stdout="(<uint32 0>,)\n")):
+            self.assertIsNone(self.backend.detect_running_game())
+
+    def test_platform_profile_multi_node_no_oscillation(self):
+        """Dois nós platform_profile com valores diferentes não podem oscilar entre ticks."""
+        with tempfile.TemporaryDirectory() as tmp:
+            p1 = os.path.join(tmp, "pp0")
+            p2 = os.path.join(tmp, "acpi_pp")
+            with open(p1, "w", encoding="utf-8") as f:
+                f.write("performance\n")
+            with open(p2, "w", encoding="utf-8") as f:
+                f.write("balanced\n")
+            self.backend.paths.platform_profile = p1
+            self.backend._platform_profile_paths = [p1, p2]
+            self.backend._last_profile_by_path = {}
+
+            first = self.backend._read_raw_platform_profile()
+            self.assertEqual(first, "performance")
+            # Leituras subsequentes sem mudança real devem permanecer estáveis em 'performance'
+            for _ in range(4):
+                self.assertEqual(self.backend._read_raw_platform_profile(), "performance")
+
+    def test_battery_history_skips_redundant_settings_write(self):
+        """record_battery_snapshot() não deve regravar settings.json quando os dados não mudaram."""
+        from core.models import BatteryInfo
+        fake_bat = BatteryInfo(
+            available=True, capacity_percent=80, status="Not charging",
+            energy_full_wh=55.0, energy_design_wh=60.0, health_percent=91.7, cycle_count=12,
+        )
+        with patch.object(self.backend, "get_battery_info", return_value=fake_bat):
+            self.backend.record_battery_snapshot()
+            with patch.object(self.backend.settings, "set") as mock_set:
+                self.backend.record_battery_snapshot()
+                mock_set.assert_not_called()
+
+    def test_nvme_missing_percent_used_returns_none_health(self):
+        """Sem percent_used no SMART do UDisks2, health_percent deve ser None (não 100%)."""
+        parsed = self.backend._parse_udisks_nvme_smart_dict({})
+        self.assertIsNone(parsed["health_percent"])
+        self.assertIsNone(parsed["wear_percent"])
+
+    def test_xrandr_high_res_and_wlr_randr_preferred_current_rates(self):
+        """xrandr com 2560x1600 e wlr-randr com (preferred, current) devem retornar todas as taxas."""
+        xrandr_out = (
+            "eDP-1 connected primary 2560x1600+0+0\n"
+            "   2560x1600    165.00+   60.00*\n"
+            "   1920x1080     60.00\n"
+        )
+        self.backend._cached_refresh_info = None
+        self.backend._last_refresh_scan = 0.0
+        with patch("shutil.which", side_effect=lambda c: "/usr/bin/xrandr" if c == "xrandr" else None), \
+             patch("core.backend.subprocess.run", return_value=MagicMock(returncode=0, stdout=xrandr_out)):
+            info = self.backend.get_display_refresh_info()
+            self.assertEqual(info.resolution, "2560x1600")
+            self.assertEqual(info.current_hz, 60)
+            self.assertEqual(info.available_rates, [60, 165])
+
+        wlr_out = (
+            "eDP-1 \"BOE\"\n"
+            "  Modes:\n"
+            "    2560x1600 px, 165.000000 Hz (preferred, current)\n"
+            "    2560x1600 px, 60.000000 Hz\n"
+            "    1920x1080 px, 120.000000 Hz\n"
+        )
+        self.backend._cached_refresh_info = None
+        self.backend._last_refresh_scan = 0.0
+        with patch("shutil.which", side_effect=lambda c: "/usr/bin/wlr-randr" if c == "wlr-randr" else None), \
+             patch("core.backend.subprocess.run", return_value=MagicMock(returncode=0, stdout=wlr_out)):
+            info_wlr = self.backend.get_display_refresh_info()
+            self.assertEqual(info_wlr.resolution, "2560x1600")
+            self.assertEqual(info_wlr.current_hz, 165)
+            self.assertEqual(info_wlr.available_rates, [60, 165])
+
+    def test_tray_toggles_and_ui_periodic_refresh_safety(self):
+        """Testa tray toggles no PySide6, slider de alerta da bateria e preservação de widgets no polling."""
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from core.qt_compat import QApplication
+        from ui.tray_icon import SystemTrayManager
+        from ui.tabs.battery_tab import BatteryTab
+        from ui.tabs.automation_tab import AutomationTab
+
+        app = QApplication.instance() or QApplication([])
+        self.assertIsNotNone(app)
+
+        # 1. Tray actions não podem disparar TypeError ao chamar trigger() no PySide6
+        tray = SystemTrayManager(self.backend)
+        received = []
+        tray.game_auto_toggled.connect(lambda v: received.append(("game", v)))
+        tray.touchpad_toggled.connect(lambda v: received.append(("tp", v)))
+        tray.eco_travel_toggled.connect(lambda v: received.append(("eco", v)))
+        tray.one_time_full_charge_toggled.connect(lambda v: received.append(("ot", v)))
+        tray.autostart_toggled.connect(lambda v: received.append(("auto", v)))
+        for act in (
+            tray.action_game_auto,
+            tray.action_touchpad,
+            tray.action_eco_travel,
+            tray.action_one_time_full,
+            tray.action_autostart,
+        ):
+            act.trigger()
+        self.assertEqual(len(received), 5)
+
+        # 2. BatteryTab.refresh_display preserva temp_threshold_c salvo (ex: 48°C em vez de resetar para 42°C)
+        self.backend.set_battery_alert_settings(True, True, 48.0, temp_alert_enabled=True)
+        bat_tab = BatteryTab(self.backend)
+        bat_tab.refresh_display()
+        self.assertEqual(bat_tab.slider_bat_temp_thr.value(), 48)
+
+        # 3. AutomationTab.refresh_automation_state(sync_key_widgets=False) não cancela KeyCaptureButton ativo
+        auto_tab = AutomationTab(self.backend)
+        first_slot = next(iter(auto_tab._slot_widgets.values()))
+        cap_btn = first_slot["cap_btn"]
+        cap_btn._start_capture()
+        auto_tab.refresh_automation_state(sync_key_widgets=False)
+        self.assertTrue(cap_btn._capturing)
+        cap_btn._stop_capture(restore_text=True)
+
+        tray.cleanup()
+        bat_tab.deleteLater()
+        auto_tab.deleteLater()
+        app.processEvents()
+
+    def test_loq_essential_fixes_cool_preset_profiles_bios_and_fan133(self):
+        """Valida correções de LOQ: botão Mais Frio, balanced-performance, ppt_pl3_fppt 0..0, fan_mode 133 e conservação."""
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from core.qt_compat import QApplication
+        from ui.tabs.performance_tab import PerformanceTab
+        from ui.tabs.gpu_display_tab import GpuDisplayTab
+
+        app = QApplication.instance() or QApplication([])
+
+        with tempfile.TemporaryDirectory() as td:
+            pp_file = os.path.join(td, "profile")
+            pp_choices = os.path.join(td, "choices")
+            fm_file = os.path.join(td, "fan_mode")
+            wmi_dir = os.path.join(td, "lenovo-wmi-other-0", "attributes")
+            os.makedirs(wmi_dir, exist_ok=True)
+            with open(pp_file, "w", encoding="utf-8") as fh:
+                fh.write("balanced-performance\n")
+            with open(pp_choices, "w", encoding="utf-8") as fh:
+                fh.write("low-power balanced-performance performance custom\n")
+            with open(fm_file, "w", encoding="utf-8") as fh:
+                fh.write("133\n")
+
+            for aid, cur, dval, mn, mx, inc in [
+                ("ppt_pl1_spl", "0", "45", "15", "60", "1"),
+                ("ppt_pl2_sppt", "0", "70", "20", "75", "1"),
+                ("ppt_pl3_fppt", "0", "0", "0", "0", "0"),
+            ]:
+                ad = os.path.join(wmi_dir, aid)
+                os.makedirs(ad, exist_ok=True)
+                for fn, val in [
+                    ("current_value", cur),
+                    ("default_value", dval),
+                    ("min_value", mn),
+                    ("max_value", mx),
+                    ("scalar_increment", inc),
+                    ("type", "integer"),
+                ]:
+                    with open(os.path.join(ad, fn), "w", encoding="utf-8") as fh:
+                        fh.write(val)
+                os.chmod(os.path.join(ad, "current_value"), 0o666)
+
+            self.backend.features.platform_profile = True
+            self.backend.features.fan_control = True
+            self.backend.features.wmi_cpu_temp = False
+            self.backend.features.wmi_gpu_temp = False
+            self.backend.features.wmi_custom_power = True
+            self.backend.paths.platform_profile = pp_file
+            self.backend.paths.platform_profile_choices = pp_choices
+            self.backend._platform_profile_paths = [pp_file]
+            self.backend.paths.fan_mode = fm_file
+            self.backend._hwmon_pwm_nodes = []
+            self.backend._hwmon_fan_targets = []
+            self.backend.paths.lenovo_wmi_attr_dir = wmi_dir
+            self.backend._cached_bios_attrs = None
+
+            # 1. balanced-performance não pode ser classificado como 'performance'
+            self.assertEqual(self.backend.normalize_profile("balanced-performance"), "balanced")
+            self.assertEqual(
+                self.backend.get_supported_canonical_profiles(),
+                ["low-power", "balanced", "performance"],
+            )
+            with open(pp_file, "w", encoding="utf-8") as fh:
+                fh.write("low-power\n")
+            ok_b, _ = self.backend.set_platform_profile("balanced", allow_elevation=False)
+            self.assertTrue(ok_b)
+            with open(pp_file, "r", encoding="utf-8") as fh:
+                self.assertEqual(fh.read().strip(), "balanced-performance")
+
+            # 2. _write_fan_speed_pct(None) preserva fan_mode=133 quando já em auto e zera boost 2->0
+            ok_rst_133, _ = self.backend._write_fan_speed_pct(None, 40.0, force=True, allow_elevation=False)
+            self.assertTrue(ok_rst_133)
+            with open(fm_file, "r", encoding="utf-8") as fh:
+                self.assertEqual(fh.read().strip(), "133")
+            with open(fm_file, "w", encoding="utf-8") as fh:
+                fh.write("2\n")
+            ok_rst_2, _ = self.backend._write_fan_speed_pct(None, 40.0, force=True, allow_elevation=False)
+            self.assertTrue(ok_rst_2)
+            with open(fm_file, "r", encoding="utf-8") as fh:
+                self.assertEqual(fh.read().strip(), "0")
+
+            # 3. PerformanceTab._on_quick_cooling_selected("max"/"auto") mantém perfil intacto;
+            # com wmi_cpu_temp/gpu_temp=True, "cool" atualiza sliders WMI sem AttributeError
+            perf_tab = PerformanceTab(self.backend)
+            with patch("ui.tabs.performance_tab.QMessageBox.warning"):
+                perf_tab._on_quick_cooling_selected("max")
+                self.assertEqual(self.backend.get_active_cooling_preset(), "max")
+                perf_tab._on_quick_cooling_selected("auto")
+                self.assertEqual(self.backend.get_active_cooling_preset(), "auto")
+
+            self.backend.features.wmi_cpu_temp = True
+            self.backend.features.wmi_gpu_temp = True
+            with patch.object(self.backend, "apply_cooling_preset", return_value=(True, "OK")), \
+                 patch.object(self.backend, "get_wmi_thermal_bounds", return_value={"cpu_temp": (85, 100, 88), "gpu_temp": (75, 87, 79)}):
+                perf_tab._on_quick_cooling_selected("cool")
+                self.assertEqual(perf_tab.slider_wmi_cpu_temp.value(), 88)
+                self.assertEqual(perf_tab.slider_wmi_gpu_temp.value(), 79)
+            perf_tab.deleteLater()
+
+            # 4. ppt_pl3_fppt (0..0) não vaza na BIOS WMI e Custom Power fora do custom mostra default (45W/70W)
+            with patch("core.mixins.display_mux_bios.glob.glob", return_value=[wmi_dir]):
+                bios_attrs = self.backend.get_bios_attributes()
+            self.assertNotIn("ppt_pl3_fppt", [a.attr_id for a in bios_attrs])
+
+            ctrls = {c["attr_id"]: c for c in self.backend.get_lenovo_custom_power_controls()}
+            self.assertTrue(ctrls["ppt_pl1_spl"]["inactive_zero"])
+            gpu_tab = GpuDisplayTab(self.backend)
+            gpu_tab.set_advanced_mode(True)
+            self.assertEqual(gpu_tab.custom_power_badge.label.text(), "PADRÃO (INATIVO)")
+            self.assertEqual(gpu_tab.custom_power_sliders["ppt_pl1_spl"][0].value(), 45)
+            self.assertEqual(gpu_tab.custom_power_sliders["ppt_pl2_sppt"][0].value(), 70)
+            gpu_tab.deleteLater()
+
+            # 5. Exclusão mútua Conservação vs Rapid Charge no MainWindow não reescreve 'Standard' após 'Long_Life'
+            ct_file = os.path.join(td, "charge_types")
+            cons_file = os.path.join(td, "conservation_mode")
+            with open(ct_file, "w", encoding="utf-8") as fh:
+                fh.write("[Fast] Standard Long_Life\n")
+            with open(cons_file, "w", encoding="utf-8") as fh:
+                fh.write("0\n")
+            self.backend.paths.charge_types = ct_file
+            self.backend.paths.conservation_mode = cons_file
+            self.backend.paths.rapid_charge = None
+            self.backend.features.conservation_mode = True
+            self.backend.features.rapid_charge = True
+
+            from ui_main import MainWindow
+            with patch("ui_main.DucksvantageDBusService") as m_dbus:
+                m_dbus.return_value = MagicMock()
+                win = MainWindow(self.backend)
+                win._apply_conservation(True)
+                with open(cons_file, "r", encoding="utf-8") as fh:
+                    self.assertEqual(fh.read().strip(), "1")
+                win._on_telemetry_tick()
+                win.fast_poll_timer.stop()
+                win.telemetry_timer.stop()
+                win.tray_manager.cleanup()
+                win.deleteLater()
+
+        app.processEvents()
 
 
 if __name__ == "__main__":

@@ -74,6 +74,13 @@ DEFAULT_FAN_CURVE_POINTS = [
     [92, 100],
 ]
 
+DEFAULT_PROFILE_FAN_MODES: Dict[str, str] = {
+    "low-power": "auto",
+    "balanced": "auto",
+    "performance": "auto",
+    "max-power": "auto",
+}
+
 DEFAULT_SETTINGS: Dict[str, Any] = {
     "auto_power_transition": True,
     "game_auto_switch": True,
@@ -112,6 +119,9 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "pre_eco_tdp": [],
     "pre_eco_refresh_hz": 0,
     "pre_eco_wifi_power_save": True,
+    "pre_eco_gpu_pci_control": "",
+    "pre_eco_gpu_was_awake": False,
+    "nvme_temp_alert_enabled": False,
     "nvme_temp_alert_c": 68.0,
     "eco_travel_mode": False,
     "ac_profile": "performance",
@@ -123,9 +133,12 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "osd_duration_ms": 1800,
     "minimize_to_tray": True,
     "ui_mode": "basic",
+    "ui_theme": "obsidian",
+    "ui_language": "pt_BR",
     "custom_pl1_w": 45,
     "custom_pl2_w": 70,
     "cooling_preset": "auto",
+    "profile_fan_modes": DEFAULT_PROFILE_FAN_MODES,
     "manual_fan_enabled": False,
     "manual_fan_speed_pct": 100,
     "custom_fan_curve_enabled": False,
@@ -142,7 +155,9 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "battery_80_alert_enabled": True,
     "battery_temp_alert_enabled": True,
     "gpu_mux_mode": "hybrid",
-    "auto_refresh_rate_transition": True,
+    "auto_refresh_rate_transition": False,
+    "refresh_rate_ac": 0,
+    "refresh_rate_battery": 0,
     "last_refresh_rate": 60,
     "key_mappings": DEFAULT_KEY_MAPPINGS,
     "user_presets": [],
@@ -150,6 +165,15 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "rgb_brightness": 2,
     "rgb_speed": 2,
     "rgb_zones": ["#00d2ff", "#00d2ff", "#00d2ff", "#00d2ff"],
+    "rgb_sync_profile": False,
+    "rgb_off_on_battery": False,
+    "charge_stop_threshold": 80,
+    "low_battery_eco_enabled": False,
+    "low_battery_eco_threshold": 20,
+    "quiet_hours_enabled": False,
+    "quiet_hours_start": "23:00",
+    "quiet_hours_end": "07:00",
+    "quiet_hours_rgb_off": True,
     "battery_history": []
 }
 
@@ -189,6 +213,15 @@ class SettingsManager:
                         if def_k not in km:
                             km[def_k] = json.loads(json.dumps(def_v))
                             repaired = True
+                pfm = self._data.get("profile_fan_modes")
+                if not isinstance(pfm, dict):
+                    self._data["profile_fan_modes"] = dict(DEFAULT_PROFILE_FAN_MODES)
+                    repaired = True
+                else:
+                    for pk, pv in DEFAULT_PROFILE_FAN_MODES.items():
+                        if pk not in pfm or str(pfm.get(pk, "")).lower().strip() not in ("auto", "max", "cool", "curve"):
+                            pfm[pk] = pv
+                            repaired = True
                 if (target == LEGACY_CONFIG_FILE and not os.path.exists(CONFIG_FILE)) or repaired:
                     self.save()
             except Exception as e:
@@ -207,18 +240,22 @@ class SettingsManager:
                     prefix=".settings_",
                     suffix=".tmp"
                 )
+                fd_owned = True
                 try:
-                    with os.fdopen(tmp_fd, "w", encoding="utf-8") as f:
+                    f = os.fdopen(tmp_fd, "w", encoding="utf-8")
+                    fd_owned = False
+                    with f:
                         json.dump(self._data, f, indent=4, ensure_ascii=False)
                         f.flush()
                         os.fsync(f.fileno())
                     os.replace(tmp_path, target_file)
                     return
                 except Exception:
-                    try:
-                        os.close(tmp_fd)
-                    except Exception:
-                        pass
+                    if fd_owned:
+                        try:
+                            os.close(tmp_fd)
+                        except Exception:
+                            pass
                     if os.path.exists(tmp_path):
                         try:
                             os.remove(tmp_path)

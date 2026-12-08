@@ -32,6 +32,7 @@ class DisplayMuxBiosMixin:
         "ppt_cpu_cl",
         "ppt_pl1_spl",
         "ppt_pl2_sppt",
+        "ppt_pl3_fppt",
         "cpu_temp",
         "gpu_temp",
         "gpu_nv_ac_offset",
@@ -233,18 +234,219 @@ class DisplayMuxBiosMixin:
         info = self.get_display_refresh_info()
         self.features.refresh_rate = bool(
             info.available
-            and info.backend_name in ("kscreen-doctor", "wlr-randr", "xrandr")
+            and info.backend_name in ("kscreen-doctor", "gnome-mutter", "wlr-randr", "xrandr")
             and len(info.available_rates) > 1
         )
         # Não poluir o cache durante a inicialização para permitir consultas atualizadas sob demanda
         self._cached_refresh_info = None
         self._last_refresh_scan = 0.0
 
+    @staticmethod
+    def _is_gnome_wayland_display_backend_available() -> bool:
+        desktop = (
+            os.environ.get("XDG_CURRENT_DESKTOP")
+            or os.environ.get("XDG_SESSION_DESKTOP")
+            or os.environ.get("DESKTOP_SESSION")
+            or ""
+        ).lower()
+        is_wayland = bool(
+            os.environ.get("WAYLAND_DISPLAY")
+            or "wayland" in (os.environ.get("XDG_SESSION_TYPE") or "").lower()
+        )
+        plat = (os.environ.get("QT_QPA_PLATFORM") or "").lower()
+        if plat in ("offscreen", "minimal"):
+            return False
+        return bool(
+            "gnome" in desktop
+            and is_wayland
+            and (shutil.which("gdctl") or shutil.which("gdbus"))
+        )
+
+    def _query_gnome_mutter_refresh_info(self) -> Optional[DisplayRefreshInfo]:
+        """Consulta org.gnome.Mutter.DisplayConfig via D-Bus no GNOME Wayland."""
+        try:
+            import dbus
+            bus = dbus.SessionBus()
+            obj = bus.get_object("org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig")
+            iface = dbus.Interface(obj, "org.gnome.Mutter.DisplayConfig")
+            _serial, monitors, _logical_monitors, _props = iface.GetCurrentState()
+        except Exception:
+            return None
+
+        displays = []
+        for mon in monitors:
+            if len(mon) < 2:
+                continue
+            spec = mon[0]
+            modes = mon[1]
+            connector = str(spec[0]) if spec else ""
+            if not connector:
+                continue
+            cur_mode = None
+            for m in modes:
+                m_props = m[6] if len(m) > 6 else {}
+                if bool(m_props.get("is-current", False)):
+                    cur_mode = m
+                    break
+            if cur_mode is None:
+                continue
+            cur_w, cur_h = int(cur_mode[1]), int(cur_mode[2])
+            cur_hz = round(float(cur_mode[3]))
+            rates_set = set()
+            vrr_supported = False
+            for m in modes:
+                if int(m[1]) == cur_w and int(m[2]) == cur_h:
+                    m_props = m[6] if len(m) > 6 else {}
+                    if bool(m_props.get("is-interlaced", False)):
+                        continue
+                    hz = round(float(m[3]))
+                    if hz > 0:
+                        rates_set.add(hz)
+                    m_id = str(m[0])
+                    if "+vrr" in m_id or str(m_props.get("refresh-rate-mode", "")).lower() == "variable":
+                        vrr_supported = True
+            # Filtra taxas cinematográficas (<48Hz como 24/25/30Hz de TVs HDMI) quando há taxas desktop >=48Hz
+            desktop_rates = {r for r in rates_set if r >= 48 or r == cur_hz}
+            if desktop_rates:
+                rates_set = desktop_rates
+            cur_id = str(cur_mode[0])
+            cur_props = cur_mode[6] if len(cur_mode) > 6 else {}
+            cur_is_vrr = "+vrr" in cur_id or str(cur_props.get("refresh-rate-mode", "")).lower() == "variable"
+            displays.append({
+                "name": connector,
+                "is_internal": any(p in connector.upper() for p in ("EDP", "LVDS", "DSI")),
+                "cur_res": f"{cur_w}x{cur_h}",
+                "cur_hz": cur_hz,
+                "rates": sorted(rates_set) if rates_set else [cur_hz],
+                "vrr_supported": vrr_supported,
+                "vrr_policy": "automatic" if cur_is_vrr else "never",
+            })
+
+        internal = [d for d in displays if d["is_internal"]]
+        chosen = internal[0] if internal else (displays[0] if displays else None)
+        if not chosen:
+            return None
+
+        return DisplayRefreshInfo(
+            available=True,
+            current_hz=chosen["cur_hz"],
+            available_rates=chosen["rates"],
+            display_name=chosen["name"],
+            resolution=chosen["cur_res"],
+            backend_name="gnome-mutter",
+            auto_switch_ac=self.get_auto_refresh_rate_transition(),
+            vrr_supported=chosen["vrr_supported"],
+            vrr_policy=chosen["vrr_policy"],
+        )
+
+    def _apply_gnome_mutter_refresh_rate(self, display_name: str, resolution: str, target_hz: int) -> Tuple[bool, str]:
+        """Aplica nova taxa de atualização via org.gnome.Mutter.DisplayConfig.ApplyMonitorsConfig."""
+        try:
+            import dbus
+            bus = dbus.SessionBus()
+            obj = bus.get_object("org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig")
+            iface = dbus.Interface(obj, "org.gnome.Mutter.DisplayConfig")
+            serial, monitors, logical_monitors, _props = iface.GetCurrentState()
+
+            # Mapear modo atual de cada conector e localizar mode_id alvo para display_name
+            current_mode_by_conn: Dict[str, str] = {}
+            target_mode_id: Optional[str] = None
+            res_parts = resolution.lower().split("x")
+            tgt_w = int(res_parts[0]) if len(res_parts) == 2 else 0
+            tgt_h = int(res_parts[1]) if len(res_parts) == 2 else 0
+
+            for mon in monitors:
+                if len(mon) < 2:
+                    continue
+                conn = str(mon[0][0])
+                modes = mon[1]
+                cur_m = None
+                for m in modes:
+                    m_props = m[6] if len(m) > 6 else {}
+                    if bool(m_props.get("is-current", False)):
+                        cur_m = m
+                        current_mode_by_conn[conn] = str(m[0])
+                        break
+                if conn == display_name:
+                    cur_is_vrr = False
+                    if cur_m is not None:
+                        c_props = cur_m[6] if len(cur_m) > 6 else {}
+                        cur_is_vrr = "+vrr" in str(cur_m[0]) or str(c_props.get("refresh-rate-mode", "")).lower() == "variable"
+                    candidates = []
+                    for m in modes:
+                        mw, mh = int(m[1]), int(m[2])
+                        mhz = round(float(m[3]))
+                        if (tgt_w <= 0 or (mw == tgt_w and mh == tgt_h)) and mhz == target_hz:
+                            m_id = str(m[0])
+                            m_props = m[6] if len(m) > 6 else {}
+                            m_vrr = "+vrr" in m_id or str(m_props.get("refresh-rate-mode", "")).lower() == "variable"
+                            candidates.append((0 if m_vrr == cur_is_vrr else 1, 1 if m_vrr else 0, m_id))
+                    if candidates:
+                        candidates.sort()
+                        target_mode_id = candidates[0][2]
+
+            if not target_mode_id:
+                return False, f"GNOME Mutter não encontrou modo {resolution}@{target_hz}Hz para {display_name}."
+
+            lm_cfg = []
+            for lm in logical_monitors:
+                x, y, scale, transform, primary, mon_specs = lm[0], lm[1], lm[2], lm[3], lm[4], lm[5]
+                mon_entries = []
+                for spec in mon_specs:
+                    conn = str(spec[0])
+                    mode_id = target_mode_id if conn == display_name else current_mode_by_conn.get(conn)
+                    if mode_id:
+                        mon_entries.append((
+                            dbus.String(conn),
+                            dbus.String(mode_id),
+                            dbus.Dictionary({}, signature="sv"),
+                        ))
+                if mon_entries:
+                    lm_cfg.append((
+                        dbus.Int32(x),
+                        dbus.Int32(y),
+                        dbus.Double(scale),
+                        dbus.UInt32(transform),
+                        dbus.Boolean(primary),
+                        dbus.Array(mon_entries, signature="(ssa{sv})"),
+                    ))
+
+            if not lm_cfg:
+                return False, "GNOME Mutter não retornou monitores lógicos ativos."
+
+            # method=1 (TEMPORARY) aplica imediatamente sem diálogo de confirmação
+            iface.ApplyMonitorsConfig(
+                dbus.UInt32(serial),
+                dbus.UInt32(1),
+                dbus.Array(lm_cfg, signature="(iiduba(ssa{sv}))"),
+                dbus.Dictionary({}, signature="sv"),
+            )
+            self.settings.set("last_refresh_rate", target_hz)
+            self._cached_refresh_info = None
+            return True, f"Taxa de atualização ajustada para {target_hz} Hz."
+        except Exception as e:
+            return False, f"GNOME Mutter não conseguiu aplicar {target_hz} Hz: {e}"
+
     def get_display_refresh_info(self) -> DisplayRefreshInfo:
         """Detecta display ativo, resolução atual e taxas de atualização suportadas."""
         now = time.time()
         if self._cached_refresh_info and (now - self._last_refresh_scan < 3.0):
             return self._cached_refresh_info
+
+        # 0. Em sessão GNOME Wayland, priorizar org.gnome.Mutter.DisplayConfig ANTES de kscreen-doctor
+        # (em sistemas com KDE + GNOME instalados lado a lado, kscreen-doctor existe mas não controla o Mutter)
+        desktop = (
+            os.environ.get("XDG_CURRENT_DESKTOP")
+            or os.environ.get("XDG_SESSION_DESKTOP")
+            or os.environ.get("DESKTOP_SESSION")
+            or ""
+        ).lower()
+        if "gnome" in desktop and self._is_gnome_wayland_display_backend_available():
+            mutter_info = self._query_gnome_mutter_refresh_info()
+            if mutter_info is not None:
+                self._cached_refresh_info = mutter_info
+                self._last_refresh_scan = now
+                return mutter_info
 
         # 1. KDE Plasma (Wayland / X11) via kscreen-doctor
         if shutil.which("kscreen-doctor"):
@@ -305,6 +507,14 @@ class DisplayMuxBiosMixin:
             except Exception:
                 pass
 
+        # 1b. GNOME Wayland via org.gnome.Mutter.DisplayConfig (D-Bus)
+        if self._is_gnome_wayland_display_backend_available():
+            mutter_info = self._query_gnome_mutter_refresh_info()
+            if mutter_info is not None:
+                self._cached_refresh_info = mutter_info
+                self._last_refresh_scan = now
+                return mutter_info
+
         # 2. wlroots Wayland via wlr-randr (com agrupamento por saída para multi-monitor)
         if shutil.which("wlr-randr"):
             try:
@@ -321,32 +531,36 @@ class DisplayMuxBiosMixin:
                                 curr_disp = {
                                     "name": d_name,
                                     "is_internal": any(p in d_name.upper() for p in ("EDP", "LVDS", "DSI")),
-                                    "cur_res": "1920x1080",
+                                    "cur_res": "",
                                     "cur_hz": 60,
-                                    "rates": set()
+                                    "rates_by_res": {},
+                                    "all_rates": set(),
                                 }
                                 displays.append(curr_disp)
                                 continue
                         if curr_disp:
-                            m = re.search(r"(\d+x\d+)\s+px,\s+([\d\.]+)\s+Hz(?:\s+\((current)\))?", line)
+                            m = re.search(r"(\d+x\d+)\s+px,\s+([\d\.]+)\s+Hz(?:\s+\(([^)]*)\))?", line)
                             if m:
-                                res_str, hz_str, is_cur = m.group(1), m.group(2), m.group(3)
+                                res_str, hz_str, flags = m.group(1), m.group(2), (m.group(3) or "")
                                 hz_val = round(float(hz_str))
-                                curr_disp["rates"].add(hz_val)
-                                if is_cur:
+                                curr_disp["rates_by_res"].setdefault(res_str, set()).add(hz_val)
+                                curr_disp["all_rates"].add(hz_val)
+                                if "current" in flags.lower():
                                     curr_disp["cur_res"] = res_str
                                     curr_disp["cur_hz"] = hz_val
 
                     internal = [d for d in displays if d["is_internal"]]
                     chosen = internal[0] if internal else (displays[0] if displays else None)
                     if chosen:
-                        rates = sorted(list(chosen["rates"])) if chosen["rates"] else [chosen["cur_hz"]]
+                        cur_res = chosen["cur_res"] or (next(iter(chosen["rates_by_res"]), "1920x1080"))
+                        res_rates = chosen["rates_by_res"].get(cur_res) or chosen["all_rates"]
+                        rates = sorted(list(res_rates)) if res_rates else [chosen["cur_hz"]]
                         info = DisplayRefreshInfo(
                             available=True,
                             current_hz=chosen["cur_hz"],
                             available_rates=rates,
                             display_name=chosen["name"],
-                            resolution=chosen["cur_res"],
+                            resolution=cur_res,
                             backend_name="wlr-randr",
                             auto_switch_ac=self.get_auto_refresh_rate_transition()
                         )
@@ -373,9 +587,9 @@ class DisplayMuxBiosMixin:
                                 "name": d_name,
                                 "is_internal": any(p in d_name.upper() for p in ("EDP", "LVDS", "DSI")),
                                 "is_primary": is_primary,
-                                "cur_res": "1920x1080",
+                                "cur_res": "",
                                 "cur_hz": 60,
-                                "rates": set()
+                                "rates_by_res": {},
                             }
                             displays.append(curr_disp)
                             continue
@@ -390,11 +604,10 @@ class DisplayMuxBiosMixin:
                                 for r_val, marks in rate_matches:
                                     try:
                                         hz = round(float(r_val))
+                                        curr_disp["rates_by_res"].setdefault(r_str, set()).add(hz)
                                         if "*" in marks:
                                             curr_disp["cur_res"] = r_str
                                             curr_disp["cur_hz"] = hz
-                                        if "*" in marks or curr_disp["cur_res"] == r_str:
-                                            curr_disp["rates"].add(hz)
                                     except ValueError:
                                         pass
 
@@ -403,13 +616,15 @@ class DisplayMuxBiosMixin:
                     chosen = internal[0] if internal else (primary[0] if primary else (displays[0] if displays else None))
 
                     if chosen:
-                        rates = sorted(list(chosen["rates"])) if chosen["rates"] else [chosen["cur_hz"]]
+                        cur_res = chosen["cur_res"] or (next(iter(chosen["rates_by_res"]), "1920x1080"))
+                        res_rates = chosen["rates_by_res"].get(cur_res, set())
+                        rates = sorted(list(res_rates)) if res_rates else [chosen["cur_hz"]]
                         info = DisplayRefreshInfo(
                             available=True,
                             current_hz=chosen["cur_hz"],
                             available_rates=rates,
                             display_name=chosen["name"],
-                            resolution=chosen["cur_res"],
+                            resolution=cur_res,
                             backend_name="xrandr",
                             auto_switch_ac=self.get_auto_refresh_rate_transition()
                         )
@@ -483,26 +698,25 @@ class DisplayMuxBiosMixin:
         target_hz = int(hz)
         backend = info.backend_name
 
+        if info.available and info.current_hz == target_hz:
+            self.settings.set("last_refresh_rate", target_hz)
+            return True, f"A tela já está em {target_hz} Hz."
+
         if backend == "kscreen-doctor":
             env = os.environ.copy()
             if "QT_QPA_PLATFORM" not in env and not env.get("WAYLAND_DISPLAY") and not env.get("DISPLAY"):
                 env["QT_QPA_PLATFORM"] = "offscreen"
 
-            cmd = ["kscreen-doctor", f"output.{info.display_name}.mode.{info.resolution}@{target_hz}"]
-            res = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=5)
-            if res.returncode == 0:
-                self.settings.set("last_refresh_rate", target_hz)
-                self._cached_refresh_info = None
-                return True, f"Taxa de atualização ajustada para {target_hz} Hz."
-
+            # Preferir mode.<id> exato (evita tentativa dupla falha quando taxa real é 60.001 / 144.001 Hz)
             try:
-                res_j = subprocess.run(["kscreen-doctor", "-j"], capture_output=True, text=True, env=env, timeout=5)
+                res_j = subprocess.run(["kscreen-doctor", "-j"], capture_output=True, text=True, env=env, timeout=4)
                 if res_j.returncode == 0:
                     data = json.loads(res_j.stdout)
                     for out in data.get("outputs", []):
                         if out.get("name") == info.display_name:
                             for m in out.get("modes", []):
-                                m_hz = round(m.get("refreshRate", 0) / 1000.0) if m.get("refreshRate", 0) > 1000 else round(m.get("refreshRate", 0))
+                                raw_r = m.get("refreshRate", 0)
+                                m_hz = round(raw_r / 1000.0) if raw_r > 1000 else round(raw_r)
                                 if m_hz == target_hz and f"{m.get('size', {}).get('width')}x{m.get('size', {}).get('height')}" == info.resolution:
                                     m_id = m.get("id")
                                     res_set = subprocess.run(["kscreen-doctor", f"output.{info.display_name}.mode.{m_id}"], capture_output=True, text=True, env=env, timeout=5)
@@ -512,7 +726,17 @@ class DisplayMuxBiosMixin:
                                         return True, f"Taxa de atualização ajustada para {target_hz} Hz."
             except Exception:
                 pass
+
+            cmd = ["kscreen-doctor", f"output.{info.display_name}.mode.{info.resolution}@{target_hz}"]
+            res = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=5)
+            if res.returncode == 0:
+                self.settings.set("last_refresh_rate", target_hz)
+                self._cached_refresh_info = None
+                return True, f"Taxa de atualização ajustada para {target_hz} Hz."
             return False, f"kscreen-doctor não conseguiu aplicar {target_hz} Hz no painel {info.display_name}."
+
+        elif backend == "gnome-mutter":
+            return self._apply_gnome_mutter_refresh_rate(info.display_name, info.resolution, target_hz)
 
         elif backend == "wlr-randr":
             cmd = ["wlr-randr", "--output", info.display_name, "--mode", f"{info.resolution}@{target_hz}Hz"]
@@ -534,6 +758,15 @@ class DisplayMuxBiosMixin:
 
         return False, "Nenhum backend gráfico ativo (kscreen-doctor / wlr-randr / xrandr) suporta troca de taxa de atualização."
 
+    @staticmethod
+    def _get_safe_low_refresh_rate(info: DisplayRefreshInfo) -> int:
+        """Retorna a menor taxa segura para economia de bateria (evita 24/30Hz cinema e 50Hz PAL em HDMI externo)."""
+        rates = sorted(info.available_rates or [info.current_hz or 60])
+        is_internal = any(p in (info.display_name or "").upper() for p in ("EDP", "LVDS", "DSI"))
+        floor_hz = 48 if is_internal else 60
+        safe = [r for r in rates if r >= floor_hz]
+        return safe[0] if safe else rates[0]
+
     def cycle_refresh_rate(self) -> Tuple[bool, int, str]:
         """Cicla para a próxima taxa suportada (ex: 60Hz ↔ 144Hz) ao estilo Fn+R Lenovo."""
         info = self.get_display_refresh_info()
@@ -550,10 +783,47 @@ class DisplayMuxBiosMixin:
         return ok, target, msg
 
     def get_auto_refresh_rate_transition(self) -> bool:
-        return bool(self.settings.get("auto_refresh_rate_transition", True))
+        return bool(self.settings.get("auto_refresh_rate_transition", False))
 
     def set_auto_refresh_rate_transition(self, enable: bool) -> None:
         self.settings.set("auto_refresh_rate_transition", bool(enable))
+        if not enable:
+            self._pending_ac_refresh_target = None
+
+    def get_refresh_rate_ac_target(self) -> int:
+        """Retorna taxa alvo na tomada (0 = máxima automática, -1 = não alterar, >0 = Hz escolhido)."""
+        try:
+            return int(self.settings.get("refresh_rate_ac", 0))
+        except (TypeError, ValueError):
+            return 0
+
+    def set_refresh_rate_ac_target(self, hz: int) -> None:
+        self.settings.set("refresh_rate_ac", int(hz))
+
+    def get_refresh_rate_battery_target(self) -> int:
+        """Retorna taxa alvo na bateria (0 = econômica segura automática, -1 = não alterar, >0 = Hz escolhido)."""
+        try:
+            return int(self.settings.get("refresh_rate_battery", 0))
+        except (TypeError, ValueError):
+            return 0
+
+    def set_refresh_rate_battery_target(self, hz: int) -> None:
+        self.settings.set("refresh_rate_battery", int(hz))
+
+    def get_target_refresh_rate_for_power(
+        self, ac_online: bool, info: Optional[DisplayRefreshInfo] = None
+    ) -> Optional[int]:
+        """Resolve a taxa de atualização desejada para AC ou Bateria, respeitando '-1' (não alterar)."""
+        ref = info or self.get_display_refresh_info()
+        if not ref.available or len(ref.available_rates) <= 1:
+            return None
+        rates = sorted(ref.available_rates)
+        pref = self.get_refresh_rate_ac_target() if ac_online else self.get_refresh_rate_battery_target()
+        if pref < 0:
+            return None
+        if pref > 0 and pref in rates:
+            return pref
+        return max(rates) if ac_online else self._get_safe_low_refresh_rate(ref)
 
     def set_vrr_policy(self, policy: str) -> Tuple[bool, str]:
         """Define a política de VRR / Adaptive Sync no painel via kscreen-doctor."""
@@ -617,6 +887,11 @@ class DisplayMuxBiosMixin:
         if not enabled:
             self._stop_dock_lid_inhibit()
             self._dock_active = False
+        elif getattr(self, "_dock_active", False):
+            if inhibit_lid_sleep:
+                self._start_dock_lid_inhibit()
+            else:
+                self._stop_dock_lid_inhibit()
 
     def _start_dock_lid_inhibit(self) -> None:
         proc = getattr(self, "_dock_lid_proc", None)
@@ -803,6 +1078,7 @@ class DisplayMuxBiosMixin:
             "ppt_pl1_spl": ("CPU Sustained Power Limit (PL1 SPL)", "Ajustes Térmicos & Potência"),
             "ppt_pl1_tau": ("CPU Sustained Limit Duration (PL1 Tau)", "Ajustes Térmicos & Potência"),
             "ppt_pl2_sppt": ("CPU Slow Package Limit (PL2 SPPT)", "Ajustes Térmicos & Potência"),
+            "ppt_pl3_fppt": ("CPU Fast Package Limit (PL3 fPPT)", "Ajustes Térmicos & Potência"),
         }
 
         seen = set()
@@ -847,9 +1123,13 @@ class DisplayMuxBiosMixin:
                         step_v = self._read_file_int(os.path.join(a_path, "scalar_increment"), 1)
                         if step_v <= 0:
                             step_v = 1
-                        # Corrige nós de firmware onde o driver expõe min=0 max=0 (ex: cTGP, PPAB)
+                        # Corrige nós de firmware onde o driver expõe min=0 max=0 apenas quando há valor/default > 0,
+                        # ignorando nós bloqueados/desabilitados pelo firmware (min=0, max=0, cur=0, def=0).
                         if max_v <= min_v:
                             cur_int = int(cur_val) if (cur_val and cur_val.isdigit()) else 0
+                            def_int = int(def_val) if (def_val and def_val.isdigit()) else 0
+                            if min_v == 0 and max_v == 0 and cur_int == 0 and def_int == 0:
+                                continue
                             min_v = 0
                             max_v = max(100, cur_int + 25) if cur_int > 0 else 100
                     else:
@@ -965,6 +1245,7 @@ class DisplayMuxBiosMixin:
                 min_v = fb_min
                 max_v = max(fb_max, cur_v + 20, def_v + 20)
 
+            inactive_zero = bool(cur_v < min_v and def_v >= min_v)
             controls.append({
                 "attr_id": attr_id,
                 "label": label,
@@ -975,6 +1256,7 @@ class DisplayMuxBiosMixin:
                 "max": max_v,
                 "step": step_v,
                 "has_real_bounds": has_real_bounds,
+                "inactive_zero": inactive_zero,
                 "path": cur_p,
             })
         return controls
@@ -1060,4 +1342,98 @@ class DisplayMuxBiosMixin:
             title = "Jogos Frios & Silenciosos" if key == "cool_quiet" else "Potência Máxima GPU"
             return True, f"{title} aplicado: {', '.join(applied[:4])}"
         return False, "Não foi possível aplicar os limites no Modo Custom."
+
+    # =========================================================================
+    # Power Limit & Clock Cap da GPU NVIDIA (NVML / nvidia-smi)
+    # =========================================================================
+    def get_nvidia_power_limits(self) -> Dict[str, Any]:
+        """Lê limites de potência (W) da GPU NVIDIA sem acordar a GPU se estiver em D3cold."""
+        res = {
+            "supported": False, "awake": False,
+            "current_w": 0, "min_w": 35, "max_w": 115, "default_w": 0,
+            "clock_cap_mhz": int(self.settings.get("nvidia_clock_cap_mhz", 0) or 0),
+        }
+        if not self.nvidia_available:
+            return res
+        if self.paths.nvidia_drm_card:
+            rt_p = os.path.join(self.paths.nvidia_drm_card, "device", "power", "runtime_status")
+            if "suspend" in (self._read_file_text(rt_p) or "active").lower():
+                res["supported"] = True
+                return res
+
+        from core.mixins.telemetry_battery import HAS_PYNVML, pynvml
+        if HAS_PYNVML and getattr(self, "_nvml_initialized", False):
+            try:
+                h = pynvml.nvmlDeviceGetHandleByIndex(0)
+                min_mw, max_mw = pynvml.nvmlDeviceGetPowerManagementLimitConstraints(h)
+                cur_mw = pynvml.nvmlDeviceGetPowerManagementLimit(h)
+                def_mw = pynvml.nvmlDeviceGetPowerManagementDefaultLimit(h)
+                res.update({
+                    "supported": True,
+                    "awake": True,
+                    "min_w": max(15, int(min_mw // 1000)),
+                    "max_w": max(20, int(max_mw // 1000)),
+                    "current_w": int(round(cur_mw / 1000.0)),
+                    "default_w": int(round(def_mw / 1000.0)),
+                })
+                return res
+            except Exception:
+                pass
+
+        if shutil.which("nvidia-smi"):
+            try:
+                out = subprocess.run(
+                    ["nvidia-smi", "--query-gpu=power.limit,power.min_limit,power.max_limit,power.default_limit", "--format=csv,noheader,nounits"],
+                    capture_output=True, text=True, timeout=2,
+                )
+                if out.returncode == 0 and out.stdout.strip():
+                    parts = [p.strip() for p in out.stdout.strip().splitlines()[0].split(",")]
+                    if len(parts) >= 4:
+                        res.update({
+                            "supported": True,
+                            "awake": True,
+                            "current_w": int(float(parts[0])),
+                            "min_w": max(15, int(float(parts[1]))),
+                            "max_w": max(20, int(float(parts[2]))),
+                            "default_w": int(float(parts[3])),
+                        })
+            except Exception:
+                pass
+        return res
+
+    def set_nvidia_power_and_clock(
+        self, power_w: Optional[int] = None, clock_cap_mhz: int = 0, allow_elevation: bool = True
+    ) -> Tuple[bool, str]:
+        """Aplica Power Limit (-pl) e Clock Cap (-lgc / -rgc) na GPU NVIDIA via nvidia-smi."""
+        if not self.nvidia_available or not shutil.which("nvidia-smi"):
+            return False, "nvidia-smi não disponível neste sistema."
+        cmds = []
+        notes = []
+        if power_w is not None and int(power_w) > 0:
+            pw = max(15, int(power_w))
+            cmds.append(f"nvidia-smi -pl {pw}")
+            notes.append(f"Power Limit: {pw}W")
+        cap = max(0, int(clock_cap_mhz or 0))
+        if cap > 0:
+            cmds.append(f"nvidia-smi -lgc 210,{cap}")
+            notes.append(f"Clock Máx: {cap} MHz")
+        else:
+            cmds.append("nvidia-smi -rgc")
+            notes.append("Clock: Automático")
+
+        shell_cmd = " && ".join(cmds)
+        try:
+            res = subprocess.run(["sh", "-c", shell_cmd], capture_output=True, text=True, timeout=5)
+            if res.returncode == 0:
+                self.settings.set("nvidia_clock_cap_mhz", cap)
+                return True, "GPU NVIDIA atualizada (" + ", ".join(notes) + ")."
+            if allow_elevation and shutil.which("pkexec"):
+                res2 = subprocess.run(["pkexec", "sh", "-c", shell_cmd], capture_output=True, text=True, timeout=15)
+                if res2.returncode == 0:
+                    self.settings.set("nvidia_clock_cap_mhz", cap)
+                    return True, "GPU NVIDIA atualizada via Polkit (" + ", ".join(notes) + ")."
+                return False, f"Falha ao ajustar GPU NVIDIA: {(res2.stderr or res2.stdout).strip()}"
+            return False, f"Permissão negada no nvidia-smi: {(res.stderr or res.stdout).strip()}"
+        except Exception as e:
+            return False, f"Erro ao executar nvidia-smi: {e}"
 

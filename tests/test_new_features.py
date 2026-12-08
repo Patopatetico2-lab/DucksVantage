@@ -31,7 +31,6 @@ def _isolated_backend() -> HardwareBackend:
         conservation_mode=True,
         kbd_backlight=True,
         kbd_max_brightness=2,
-        camera_power=True,
         turbo_boost=True,
         cpu_governor=True,
         custom_tdp=True,
@@ -432,7 +431,7 @@ class TestNewFeatures(unittest.TestCase):
                 self.assertIsNotNone(ev)
                 self.assertEqual(ev["type"], "one_time_full_charge_completed")
                 self.assertFalse(self.backend.get_one_time_full_charge_status()["active"])
-                m_cons.assert_called_with(True)
+                m_cons.assert_called_with(True, allow_elevation=False)
 
         # Expiração por tempo (2h) + roteador KRunner
         events = []
@@ -655,9 +654,23 @@ class TestNewFeatures(unittest.TestCase):
         self.backend.features.nvme_health = True
         self.backend._last_nvme_temp_alert_ts = 0.0
         with patch.object(self.backend, "get_nvme_health_info", return_value=[{"device": "nvme0", "model": "SAMSUNG", "temp_c": 71.0}]):
+            # Desativado por padrão (não interrompe o usuário nem jogos)
+            self.assertFalse(self.backend.get_nvme_temp_alert_enabled())
+            self.assertIsNone(self.backend.check_nvme_thermal_alert())
+
+            # Ativado explicitamente fora de jogo: dispara alerta crítico
+            self.backend.set_nvme_temp_alert_enabled(True)
+            self.backend._active_game_name = None
             al = self.backend.check_nvme_thermal_alert()
             self.assertIsNotNone(al)
             self.assertEqual(al["urgency"], "critical")
+
+            # Mesmo ativado, nunca interrompe durante jogo ativo
+            self.backend._last_nvme_temp_alert_ts = 0.0
+            self.backend._active_game_name = "Cyberpunk 2077"
+            self.assertIsNone(self.backend.check_nvme_thermal_alert())
+            self.backend._active_game_name = None
+            self.backend.set_nvme_temp_alert_enabled(False)
 
     # 23. Auto-Ocultamento de Sub-Abas + Layout Zero Scroll Horizontal
     def test_automation_subtabs_and_layout_no_hscroll(self):
@@ -832,18 +845,22 @@ class TestNewFeatures(unittest.TestCase):
             self.assertFalse(tab.tdp_card.isHidden())
             self.assertFalse(tab.fan_ctrl_box.isHidden())
             self.assertEqual(set(tab.cooling_mode_buttons.keys()), {"quiet", "auto", "cool", "max"})
-            for btn in tab.cooling_mode_buttons.values():
-                self.assertFalse(btn.isHidden())
+            # Em hardware sem PWM contínuo, Modo Básico exibe Automático + Turbo Máximo (sem 'Mais Frio' confuso)
+            self.assertFalse(tab.cooling_mode_buttons["auto"].isHidden())
+            self.assertFalse(tab.cooling_mode_buttons["max"].isHidden())
+            self.assertTrue(tab.cooling_mode_buttons["quiet"].isHidden())
+            self.assertTrue(tab.cooling_mode_buttons["cool"].isHidden())
             self.assertTrue(tab.wmi_temp_widget.isHidden())
             self.assertTrue(tab.fan_curve_widget.isHidden())
 
             tab.set_advanced_mode(True)
+            self.assertFalse(tab.cooling_mode_buttons["cool"].isHidden())
             self.assertFalse(tab.wmi_temp_widget.isHidden())
             self.assertFalse(tab.btn_apply_wmi_temps.isHidden())
             self.assertTrue(tab.fan_curve_widget.isHidden())
             tab.close()
 
-            # apply_cooling_preset("cool") muda para custom e reduz cpu_temp/gpu_temp aos limites mínimos
+            # apply_cooling_preset("cool") reduz cpu_temp/gpu_temp aos limites mínimos WMI
             ok_cool, _ = self.backend.apply_cooling_preset("cool", allow_elevation=False)
             self.assertTrue(ok_cool)
             with open(pp_file, "r", encoding="utf-8") as fh:
@@ -854,12 +871,13 @@ class TestNewFeatures(unittest.TestCase):
                 self.assertEqual(fh.read().strip(), "75")
             self.assertEqual(self.backend.get_active_cooling_preset(), "cool")
 
-            # apply_cooling_preset("max") ativa max-power
+            # apply_cooling_preset("max") sem fan_control ativa max-power quando suportado
             ok_max, _ = self.backend.apply_cooling_preset("max", allow_elevation=False)
             self.assertTrue(ok_max)
             with open(pp_file, "r", encoding="utf-8") as fh:
                 self.assertEqual(fh.read().strip(), "max-power")
-            self.assertEqual(self.backend.get_active_cooling_preset(), "max")
+            # Desacoplado: sem override manual/fan_mode=3, perfil max-power reporta EC automático ('auto')
+            self.assertEqual(self.backend.get_active_cooling_preset(), "auto")
 
     def test_hwmon_fan_target_discovery_and_curve_apply(self):
         """_scan_hwmon detecta fan*_target e apply_dynamic_fan_curve_tick grava RPM proporcional."""
@@ -1223,12 +1241,21 @@ class TestNewFeatures(unittest.TestCase):
             with open(fm_file, encoding="utf-8") as fh:
                 self.assertEqual(fh.read().strip(), "2")
 
-            # Simula firmware marcando fan_mode=3 após 5s com RPM baixo -> pulsa novamente para "2"
+            # Firmware marcando fan_mode=3 significa Turbo ATIVO: NÃO deve cancelar com 0->2!
             with open(fm_file, "w", encoding="utf-8") as fh:
                 fh.write("3\n")
             self.backend._last_vpc_boost_pulse_ts -= 5.0
             eff = self.backend.apply_dynamic_fan_curve_tick()
             self.assertEqual(eff, 100)
+            with open(fm_file, encoding="utf-8") as fh:
+                self.assertEqual(fh.read().strip(), "3")
+
+            # Quando o ciclo natural do EC termina (volta para 133 após >= 35s), reativa escrevendo "2"
+            with open(fm_file, "w", encoding="utf-8") as fh:
+                fh.write("133\n")
+            self.backend._last_vpc_boost_pulse_ts -= 45.0
+            eff2 = self.backend.apply_dynamic_fan_curve_tick()
+            self.assertEqual(eff2, 100)
             with open(fm_file, encoding="utf-8") as fh:
                 self.assertEqual(fh.read().strip(), "2")
 
@@ -1236,6 +1263,443 @@ class TestNewFeatures(unittest.TestCase):
             self.assertTrue(ok_a)
             with open(fm_file, encoding="utf-8") as fh:
                 self.assertEqual(fh.read().strip(), "0")
+
+    # 27. Ecossistema Linux (Waybar / Hyprland / D-Bus StatusChanged / Plasmoid Presets / Update Assistido)
+    def test_ecosystem_waybar_dbus_plasmoid_and_assisted_updates(self):
+        """Valida saída --waybar, sinal D-Bus, snippet WM, presets no Plasmoid e download/SHA256 de release."""
+        import hashlib
+        import io
+        import types
+        import contextlib
+        import main as app_main
+        from core.dbus_service import DucksvantageDBusService, format_waybar_payload
+        from core.models import CPUMetrics, GPUMetrics, BatteryInfo, DisplayRefreshInfo
+        from ui.tabs.about_tab import AboutTab
+
+        # A. Roteador D-Bus inclui presets e format_waybar_payload gera JSON completo
+        with patch.object(self.backend.settings, "save", return_value=None):
+            self.backend.settings._data["user_presets"] = [
+                {"id": "p1", "name": "Jogos Pesados", "profile": "max-power"}
+            ]
+            router = DucksvantageCommandRouter(self.backend)
+            with patch.object(self.backend, "get_platform_profile", return_value="max-power"), \
+                 patch.object(self.backend, "get_eco_travel_mode", return_value=True), \
+                 patch.object(self.backend, "get_cpu_metrics", return_value=CPUMetrics(temperature_c=64.0, frequency_mhz=4100.0, governor="performance")), \
+                 patch.object(self.backend, "get_gpu_metrics", return_value=GPUMetrics(available=True, temperature_c=58.0, power_draw_w=45.0)), \
+                 patch.object(self.backend, "get_battery_info", return_value=BatteryInfo(available=True, capacity_percent=80, status="Not charging", ac_connected=True)), \
+                 patch.object(self.backend, "get_display_refresh_info", return_value=DisplayRefreshInfo(available=True, current_hz=165)):
+                st = router.get_status_dict()
+                self.assertEqual(st["presets"], [{"id": "p1", "name": "Jogos Pesados"}])
+                wb = format_waybar_payload(st)
+                self.assertIn("ECO • MAX", wb["text"])
+                self.assertIn("64°C/58°C", wb["text"])
+                self.assertEqual(wb["alt"], "max-power")
+                self.assertIn("eco", wb["class"])
+                self.assertIn("165 Hz", wb["tooltip"])
+
+                # CLI --waybar e fast-path D-Bus em main()
+                buf = io.StringIO()
+                args_wb = types.SimpleNamespace(waybar=True)
+                with contextlib.redirect_stdout(buf):
+                    app_main.run_cli_mode(args_wb, self.backend)
+                wb_cli = json.loads(buf.getvalue())
+                self.assertEqual(wb_cli["alt"], "max-power")
+
+                buf_fast = io.StringIO()
+                with patch.object(sys, "argv", ["ducksvantage", "--waybar"]), \
+                     patch("main.query_dbus_status", return_value=st), \
+                     patch("main.HardwareBackend") as m_hb, \
+                     contextlib.redirect_stdout(buf_fast):
+                    app_main.main()
+                m_hb.assert_not_called()
+                self.assertEqual(json.loads(buf_fast.getvalue())["alt"], "max-power")
+
+        # B. DucksvantageDBusService.emit_status_changed serializa e dispara sinal
+        svc = DucksvantageDBusService(self.backend)
+        svc.active = True
+        svc._ctrl_obj = MagicMock()
+        with patch.object(svc.router, "get_status_dict", return_value={"profile": "balanced"}):
+            self.assertTrue(svc.emit_status_changed())
+        svc._ctrl_obj.StatusChanged.assert_called_once()
+        self.assertEqual(json.loads(svc._ctrl_obj.StatusChanged.call_args[0][0])["profile"], "balanced")
+
+        # C. Snippet Waybar/Hyprland/Sway, Plasmoid com presets e AboutTab visível fora do KDE
+        snippet = self.backend.get_waybar_config_snippet()
+        self.assertIn("custom/ducksvantage", snippet)
+        self.assertIn("--waybar", snippet)
+        self.assertIn("Hyprland", snippet)
+
+        qml_p = os.path.join(self.backend.get_plasmoid_source_dir(), "contents", "ui", "main.qml")
+        with open(qml_p, "r", encoding="utf-8") as fh:
+            qml_src = fh.read()
+        self.assertIn("userPresets", qml_src)
+        self.assertIn("obj.presets", qml_src)
+
+        from core.qt_compat import QApplication
+        _app = QApplication.instance() or QApplication(["ducksvantage", "-platform", "offscreen"])
+        with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "Hyprland", "DESKTOP_SESSION": "hyprland"}, clear=True):
+            ab = AboutTab(self.backend)
+            self.assertFalse(ab.kde_card.isHidden())
+            self.assertTrue(ab.kde_btns_widget.isHidden())
+            self.assertFalse(ab.btn_copy_waybar.isHidden())
+            self.assertEqual(ab.kde_badge.label.text(), "WAYBAR / WM")
+            ab.close()
+
+        # D. Update assistido: detect_install_type, release notes, asset recomendado, SHA256 e bloqueio de URL não confiável
+        with patch.dict(os.environ, {"APPIMAGE": "/tmp/DucksVantage.AppImage"}):
+            self.assertEqual(self.backend.detect_install_type(), "appimage")
+        with patch.dict(os.environ, {}, clear=True), \
+             patch("core.mixins.extras.os.path.isdir", return_value=False), \
+             patch.object(self.backend, "_read_file_text", return_value='ID=cachyos\nID_LIKE="arch"\n'):
+            self.assertEqual(self.backend.detect_install_type(), "arch")
+
+        rel_payload = {
+            "tag_name": "v9.9.0",
+            "name": "DucksVantage v9.9.0",
+            "published_at": "2026-12-06T12:00:00Z",
+            "html_url": "https://github.com/Patopatetico2-lab/DucksVantage/releases/tag/v9.9.0",
+            "body": "## Novidades\n- Suporte Waybar",
+            "assets": [
+                {"name": "ducksvantage_9.9.0_all.deb", "browser_download_url": "https://github.com/Patopatetico2-lab/DucksVantage/releases/download/v9.9.0/ducksvantage_9.9.0_all.deb", "size": 100},
+                {"name": "ducksvantage-9.9.0-1-any.pkg.tar.zst", "browser_download_url": "https://github.com/Patopatetico2-lab/DucksVantage/releases/download/v9.9.0/ducksvantage-9.9.0-1-any.pkg.tar.zst", "size": 100},
+                {"name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/Patopatetico2-lab/DucksVantage/releases/download/v9.9.0/SHA256SUMS.txt", "size": 64},
+            ],
+        }
+        fake_rel = MagicMock()
+        fake_rel.read.return_value = json.dumps(rel_payload).encode("utf-8")
+        fake_rel.__enter__ = MagicMock(return_value=fake_rel)
+        fake_rel.__exit__ = MagicMock(return_value=False)
+
+        with patch.dict(os.environ, {}, clear=True), \
+             patch("core.mixins.extras.os.path.isdir", return_value=False), \
+             patch.object(self.backend, "_read_file_text", return_value="ID=ubuntu\nID_LIKE=debian\n"), \
+             patch("core.backend.urllib.request.urlopen", return_value=fake_rel):
+            up = self.backend.check_for_updates()
+            self.assertTrue(up["ok"])
+            self.assertFalse(up["up_to_date"])
+            self.assertEqual(up["install_type"], "deb")
+            self.assertEqual(up["recommended_asset"]["name"], "ducksvantage_9.9.0_all.deb")
+            self.assertIn("Suporte Waybar", up["release_notes"])
+
+        ok_bad, msg_bad, _ = self.backend.download_release_asset("https://evil.example.com/pkg.deb", "pkg.deb")
+        self.assertFalse(ok_bad)
+        self.assertIn("rejeitada", msg_bad)
+
+        pkg_bytes = b"fake-appimage-binary"
+        pkg_sha = hashlib.sha256(pkg_bytes).hexdigest()
+        sha_txt = f"{pkg_sha}  DucksVantage-9.9.0-x86_64.AppImage\n".encode("utf-8")
+
+        def _fake_urlopen(req, timeout=10.0):
+            url_str = req.full_url if hasattr(req, "full_url") else str(req)
+            m = MagicMock()
+            data = sha_txt if "SHA256SUMS" in url_str else pkg_bytes
+            m.read.side_effect = [data, b""]
+            m.__enter__ = MagicMock(return_value=m)
+            m.__exit__ = MagicMock(return_value=False)
+            return m
+
+        with tempfile.TemporaryDirectory() as td, \
+             patch("core.backend.urllib.request.urlopen", side_effect=_fake_urlopen):
+            ok_dl, msg_dl, out_p = self.backend.download_release_asset(
+                "https://github.com/Patopatetico2-lab/DucksVantage/releases/download/v9.9.0/DucksVantage-9.9.0-x86_64.AppImage",
+                "DucksVantage-9.9.0-x86_64.AppImage",
+                sha256_url="https://github.com/Patopatetico2-lab/DucksVantage/releases/download/v9.9.0/SHA256SUMS.txt",
+                dest_dir=td,
+            )
+            self.assertTrue(ok_dl, msg_dl)
+            self.assertIn("SHA-256 verificado", msg_dl)
+            self.assertTrue(os.path.exists(out_p))
+            self.assertTrue(os.access(out_p, os.X_OK))
+
+    # 28. UX / Interface: Gráfico Multi-Métrica + CSV + Paleta Ctrl+K + Temas + i18n PT/EN
+    def test_ux_multimetric_csv_palette_themes_and_i18n(self):
+        """Valida gráfico (°C/W/RPM) + CSV, CommandPalette, Toast, temas e tradução reversível PT/EN."""
+        import csv
+        from core.qt_compat import QApplication
+        from core.i18n import set_language, get_language, tr
+        from ui.theme_tokens import ThemeTokens, apply_theme, render_stylesheet
+        from ui.widgets.live_thermal_chart import LiveThermalChart
+        from ui.components import CommandPaletteDialog, ToastBanner
+        from ui_main import MainWindow
+
+        _app = QApplication.instance() or QApplication(["ducksvantage", "-platform", "offscreen"])
+
+        # A. LiveThermalChart multi-métrica + CSV
+        chart = LiveThermalChart()
+        ok_empty, _ = chart.export_csv("/tmp/should_not_exist.csv")
+        self.assertFalse(ok_empty)
+        chart.add_sample(55.0, 48.0, 42.5, 2400)
+        chart.add_sample(67.0, 61.0, 88.2, 3900)
+        self.assertEqual(chart.peak_power, 88.2)
+        self.assertEqual(chart.peak_rpm, 3900)
+        for mode in ("temp", "power", "fan"):
+            chart.set_metric_mode(mode)
+            chart.resize(400, 140)
+            chart.grab()
+
+        with tempfile.TemporaryDirectory() as td:
+            csv_p = os.path.join(td, "telemetry.csv")
+            ok_csv, _ = chart.export_csv(csv_p)
+            self.assertTrue(ok_csv)
+            with open(csv_p, "r", encoding="utf-8") as fh:
+                rows = list(csv.reader(fh))
+            self.assertEqual(rows[0], ["timestamp", "cpu_temp_c", "gpu_temp_c", "power_w", "fan_rpm"])
+            self.assertEqual(len(rows), 3)
+            self.assertEqual(rows[2][3], "88.2")
+            self.assertEqual(rows[2][4], "3900")
+        chart.close()
+
+        # B. Temas e render_stylesheet
+        try:
+            apply_theme("legion_red")
+            self.assertEqual(ThemeTokens.ACCENT_STEEL, "#f87171")
+            rendered = render_stylesheet("QPushButton { color: #60a5fa; border: 1px solid #2c3037; }", "high_contrast")
+            self.assertIn("#38bdf8", rendered)
+            self.assertIn("#4b5563", rendered)
+        finally:
+            apply_theme("obsidian")
+            self.assertEqual(ThemeTokens.ACCENT_STEEL, "#60a5fa")
+
+        # C. Paleta Ctrl+K & ToastBanner
+        dlg = CommandPaletteDialog([
+            {"id": "tab:1", "title": "CPU & Térmico", "subtitle": "TDP e Undervolt", "keywords": "undervolt"},
+            {"id": "eco", "title": "Modo Viagem", "subtitle": "Eco", "keywords": "eco"},
+        ])
+        dlg._filter_items("undervolt")
+        self.assertEqual(dlg.list_widget.count(), 1)
+        dlg._accept_selected()
+        self.assertEqual(dlg.selected_command["id"], "tab:1")
+        dlg.close()
+
+        # D. MainWindow com troca ao vivo de tema, idioma PT<->EN e toast
+        try:
+            with patch.object(self.backend.settings, "save", return_value=None):
+                win = MainWindow(self.backend)
+                win.resize(960, 640)
+                win.show()
+                _app.processEvents()
+
+                toast = ToastBanner(win)
+                toast.show_message("Teste Toast OK")
+                self.assertTrue(toast.isVisible())
+
+                win.apply_ui_theme("emerald")
+                self.assertEqual(ThemeTokens.ACCENT_STEEL, "#34d399")
+
+                win.apply_ui_language("en_US")
+                self.assertEqual(get_language(), "en_US")
+                self.assertEqual(tr("Básico"), "Basic")
+                self.assertEqual(win.btn_mode_basic.text(), "Basic")
+                self.assertEqual(win.btn_mode_advanced.text(), "Advanced")
+
+                win.apply_ui_language("pt_BR")
+                self.assertEqual(win.btn_mode_basic.text(), "Básico")
+                self.assertEqual(win.btn_mode_advanced.text(), "Avançado")
+                win._quit_app()
+                win.close()
+        finally:
+            set_language("pt_BR")
+            apply_theme("obsidian")
+            self.backend.settings._data["ui_language"] = "pt_BR"
+            self.backend.settings._data["ui_theme"] = "obsidian"
+
+    # 29. Itens 5, 2 e 1: Segurança/Async, Automação Pós-Sleep/Gatilhos/AppRules e ThinkPad/AMD/NVIDIA/RGB
+    def test_security_async_resume_triggers_and_hardware_expansion(self):
+        """Valida UDEV uaccess, workers async, PrepareForSleep, gatilhos, AppRules, ThinkPad, AMD TDP, GPU cap e RGB reativo."""
+        from core.permissions import PermissionsManager, UDEV_RULE_CONTENT
+        from core.dbus_service import DucksvantageDBusService
+        from core.models import BatteryInfo, DisplayRefreshInfo, NetworkPowerStatus
+        from ui.tabs.diagnostics_tab import DiagnosticsTab
+        from ui.tabs.about_tab import AboutTab
+
+        # ITEM 5: Segurança UDEV + Path Guard + Workers Async
+        self.assertIn('TAG+="uaccess"', UDEV_RULE_CONTENT)
+        self.assertIn("charge_control_end_threshold", UDEV_RULE_CONTENT)
+        self.assertFalse(PermissionsManager._is_allowed_sysfs_path("/etc/passwd"))
+        self.assertFalse(PermissionsManager._is_allowed_sysfs_path("/tmp/fake"))
+        self.assertTrue(PermissionsManager._is_allowed_sysfs_path("/sys/firmware/acpi/platform_profile"))
+        ok_p, msg_p = PermissionsManager.write_sysfs_value("/etc/hosts", "1", allow_elevation=False)
+        self.assertFalse(ok_p)
+        self.assertIn("fora de /sys ou /dev", msg_p)
+
+        diag_tab = DiagnosticsTab(self.backend)
+        with patch.object(self.backend, "run_system_health_check", return_value={"overall": "ok", "checks": [], "fixable_ids": [], "summary": "OK", "timestamp": "12:00"}):
+            diag_tab.run_system_check(async_mode=True)
+            diag_tab.cleanup_workers()
+        diag_tab.close()
+
+        ab_tab = AboutTab(self.backend)
+        with patch.object(self.backend, "get_nvme_health_info", return_value=[]):
+            ab_tab.refresh_nvme_health(force=False, async_mode=True)
+            ab_tab.cleanup_workers()
+        ab_tab.close()
+
+        # ITEM 2: Pós-Suspensão (PrepareForSleep -> reapply_state_after_resume), Gatilhos e App Rules expandidos
+        events_cb = []
+        svc = DucksvantageDBusService(self.backend, ui_callback=lambda e, p: events_cb.append((e, p)))
+        svc._on_prepare_for_sleep(True)
+        self.assertEqual(events_cb, [])
+        svc._on_prepare_for_sleep(False)
+        self.assertEqual(events_cb[-1][0], "resumed")
+
+        with patch.object(self.backend.settings, "save", return_value=None):
+            self.backend.settings._data["usb_wakeup_blocked"] = True
+            self.backend.features.usb_wakeup = True
+            self.backend.features.custom_tdp = True
+            self.backend.settings._data["custom_pl1_w"] = 25
+            self.backend.settings._data["custom_pl2_w"] = 35
+            self.backend.features.cpu_undervolt = True
+            self.backend.settings._data["undervolt_core_mv"] = -60
+            self.backend.settings._data["undervolt_cache_mv"] = -40
+            with patch.object(self.backend, "get_platform_profile", return_value="custom"), \
+                 patch.object(self.backend, "_has_undervolt_canary", return_value=False), \
+                 patch.object(self.backend, "set_usb_wakeup_blocked", return_value=(True, "OK")) as m_usb, \
+                 patch.object(self.backend, "set_cpu_tdp_limits", return_value=(True, "OK")) as m_tdp, \
+                 patch.object(self.backend, "apply_undervolt_offsets", return_value=(True, "OK")) as m_uv:
+                res_r = self.backend.reapply_state_after_resume()
+                self.assertTrue(res_r["ok"])
+                m_usb.assert_called_once()
+                m_tdp.assert_called_once()
+                m_uv.assert_called_once_with(-60, -40, allow_elevation=False)
+
+            # Gatilhos: bateria baixa + horário silencioso overnight
+            self.backend.features.battery = True
+            self.backend.features.eco_travel = True
+            self.backend.features.platform_profile = True
+            self.backend._low_bat_eco_triggered = False
+            self.backend._quiet_hours_active = False
+            self.backend.set_automation_triggers_config(
+                low_battery_eco_enabled=True, low_battery_eco_threshold=20,
+                quiet_hours_enabled=True, quiet_hours_start="23:00", quiet_hours_end="07:00", quiet_hours_rgb_off=False,
+            )
+            with patch.object(self.backend, "get_battery_info", return_value=BatteryInfo(available=True, capacity_percent=18, ac_connected=False)), \
+                 patch.object(self.backend, "get_eco_travel_mode", return_value=False), \
+                 patch.object(self.backend, "set_eco_travel_mode", return_value=(True, "OK")) as m_eco, \
+                 patch.object(self.backend, "get_active_game", return_value=None), \
+                 patch.object(self.backend, "get_supported_canonical_profiles", return_value=["low-power", "balanced"]), \
+                 patch.object(self.backend, "get_platform_profile", return_value="balanced"), \
+                 patch.object(self.backend, "set_platform_profile", return_value=(True, "OK")) as m_prof:
+                evs = self.backend.check_automation_triggers(now_minutes=23 * 60 + 30)
+                types_got = [e["type"] for e in evs]
+                self.assertIn("low_battery_eco", types_got)
+                self.assertIn("quiet_hours_entered", types_got)
+                m_eco.assert_called_once_with(True, allow_elevation=False)
+                m_prof.assert_called_with("low-power", allow_elevation=False)
+
+                evs2 = self.backend.check_automation_triggers(now_minutes=9 * 60)
+                self.assertIn("quiet_hours_exited", [e["type"] for e in evs2])
+
+            # App Rule com Hz Máx, Touchpad, Wi-Fi e hooks pre/post
+            self.backend.settings._data["app_power_rules"] = []
+            ok_ar, _ = self.backend.add_app_power_rule(
+                "blender", "max-power", "Blender Render",
+                refresh_max=True, lock_touchpad=True, wifi_low_latency=True,
+                pre_cmd="echo start", post_cmd="echo stop",
+            )
+            self.assertTrue(ok_ar)
+            rule_obj = self.backend.get_app_power_rules()[0]
+            self.assertTrue(rule_obj["refresh_max"])
+            self.assertEqual(rule_obj["post_cmd"], "echo stop")
+
+            self.backend._active_game_name = None
+            self.backend._active_rule_exec = None
+            self.backend._game_changed_refresh = False
+            self.backend._game_locked_touchpad = False
+            self.backend._game_changed_wifi = False
+            self.backend.features.refresh_rate = True
+            self.backend.features.touchpad_control = True
+            self.backend.features.wifi_power_save = True
+            with patch.object(self.backend, "detect_running_game", return_value=None), \
+                 patch.object(self.backend, "detect_running_app_rule", side_effect=[rule_obj, None]), \
+                 patch.object(self.backend, "get_platform_profile", return_value="balanced"), \
+                 patch.object(self.backend, "set_platform_profile", return_value=(True, "OK")), \
+                 patch.object(self.backend, "set_cpu_governor", return_value=(True, "OK")), \
+                 patch.object(self.backend, "get_display_refresh_info", return_value=DisplayRefreshInfo(available=True, current_hz=60, available_rates=[60, 144])), \
+                 patch.object(self.backend, "set_refresh_rate", return_value=(True, "OK")) as m_hz, \
+                 patch.object(self.backend, "get_touchpad_status", return_value=False), \
+                 patch.object(self.backend, "set_touchpad_status", return_value=(True, "OK")) as m_tp, \
+                 patch.object(self.backend, "get_network_power_status", return_value=NetworkPowerStatus(wifi_available=True, wifi_iface="wlan0", wifi_power_save_on=True)), \
+                 patch.object(self.backend, "set_wifi_power_saving", return_value=(True, "OK")) as m_wf, \
+                 patch("core.mixins.gaming.subprocess.Popen") as m_popen:
+                ev_start = self.backend.check_game_auto_switch()
+                self.assertEqual(ev_start["type"], "app_rule_started")
+                self.assertIn("Pre-Cmd", ev_start["extras"])
+                m_hz.assert_called_with(144)
+                m_tp.assert_called_with(True, allow_elevation=False)
+                m_wf.assert_called_with(False, allow_elevation=False)
+
+                ev_stop = self.backend.check_game_auto_switch()
+                self.assertEqual(ev_stop["type"], "game_stopped")
+                self.assertIn("Post-Cmd", ev_stop["extras"])
+                self.assertEqual(m_popen.call_count, 2)
+
+        # ITEM 1: ThinkPad thresholds + Dual BAT0/BAT1 + AMD TDP + NVIDIA PL/Clock + RGB Reativo
+        with tempfile.TemporaryDirectory() as td, \
+             patch.object(self.backend.settings, "save", return_value=None):
+            b0 = os.path.join(td, "BAT0")
+            b1 = os.path.join(td, "BAT1")
+            os.makedirs(b0)
+            os.makedirs(b1)
+            for b, en, ef, ed, st in ((b0, "20000000", "25000000", "30000000", "Discharging"), (b1, "30000000", "50000000", "60000000", "Not charging")):
+                for fn, val in (("energy_now", en), ("energy_full", ef), ("energy_full_design", ed), ("status", st), ("capacity", "67"), ("power_now", "10000000"), ("voltage_now", "12000000"), ("cycle_count", "50"), ("charge_control_end_threshold", "80")):
+                    with open(os.path.join(b, fn), "w", encoding="utf-8") as fh:
+                        fh.write(val)
+            self.backend.paths.battery_dir = b0
+            self.backend.paths.extra_battery_dirs = [b0, b1]
+            self.backend.paths.conservation_mode = None
+            self.backend.paths.charge_end_threshold = os.path.join(b0, "charge_control_end_threshold")
+            self.backend.features.charge_threshold = True
+            self.backend.features.conservation_mode = True
+            self.backend.features.rapid_charge = False
+
+            bat_agg = self.backend.get_battery_info()
+            self.assertEqual(bat_agg.battery_count, 2)
+            self.assertEqual(bat_agg.energy_full_wh, 75.0)
+            self.assertEqual(bat_agg.cycle_count, 100)
+            self.assertTrue(self.backend.get_conservation_mode())
+
+            ok_thr, _ = self.backend.set_charge_stop_threshold(85, allow_elevation=False)
+            self.assertTrue(ok_thr)
+            with open(os.path.join(b1, "charge_control_end_threshold"), encoding="utf-8") as fh:
+                self.assertEqual(fh.read().strip(), "85")
+
+            # AMD Ryzen TDP via ryzenadj
+            old_rapl1, old_rapl2 = self.backend.paths.rapl_pl1, self.backend.paths.rapl_pl2
+            old_tdp_bk = self.backend._tdp_backend
+            try:
+                self.backend.paths.rapl_pl1 = None
+                self.backend.paths.rapl_pl2 = None
+                self.backend._tdp_backend = "ryzenadj"
+                with patch.object(self.backend, "get_cpu_vendor", return_value="AMD"), \
+                     patch("core.mixins.cpu_thermal.shutil.which", return_value="/usr/bin/ryzenadj"), \
+                     patch("core.mixins.cpu_thermal.subprocess.run", return_value=MagicMock(returncode=0)) as m_ryz:
+                    ok_amd, _ = self.backend.set_cpu_tdp_limits(35, 55, allow_elevation=False)
+                    self.assertTrue(ok_amd)
+                    self.assertIn("--stapm-limit=35000", m_ryz.call_args[0][0])
+            finally:
+                self.backend.paths.rapl_pl1, self.backend.paths.rapl_pl2 = old_rapl1, old_rapl2
+                self.backend._tdp_backend = old_tdp_bk
+
+            # NVIDIA Power Limit & Clock Cap
+            self.backend.nvidia_available = True
+            with patch("core.mixins.display_mux_bios.shutil.which", return_value="/usr/bin/nvidia-smi"), \
+                 patch("core.mixins.display_mux_bios.subprocess.run", return_value=MagicMock(returncode=0)) as m_nvsmi:
+                ok_nv, _ = self.backend.set_nvidia_power_and_clock(65, 1650, allow_elevation=False)
+                self.assertTrue(ok_nv)
+                self.assertIn("nvidia-smi -pl 65 && nvidia-smi -lgc 210,1650", m_nvsmi.call_args[0][0])
+
+            # RGB reativo sem sobrescrever preset manual
+            self.backend.features.rgb_keyboard = True
+            self.backend.settings._data["rgb_mode"] = "wave"
+            self.backend.settings._data["rgb_zones"] = ["#112233"] * 4
+            self.backend.set_rgb_sync_profile(True)
+            self.backend.set_rgb_off_on_battery(True)
+            with patch.object(self.backend, "set_rgb_keyboard_state", return_value=(True, "OK")) as m_rgb:
+                self.backend.sync_rgb_with_context(profile="performance", ac_online=True)
+                m_rgb.assert_called_with("static", ["#ef4444"] * 4, 2, 2, allow_elevation=False, persist=False)
+                self.backend.sync_rgb_with_context(profile="performance", ac_online=False)
+                m_rgb.assert_called_with("off", ["#112233"] * 4, 0, 2, allow_elevation=False, persist=False)
+            self.assertEqual(self.backend.settings._data["rgb_mode"], "wave")
 
 
 if __name__ == "__main__":

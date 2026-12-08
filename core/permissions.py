@@ -6,6 +6,7 @@ sem precisar de senha root contínua (incluindo Custom TDP PL1/PL2, Eco-Mode D3c
 
 import os
 import glob
+import shlex
 import shutil
 import subprocess
 from typing import Tuple, List
@@ -29,10 +30,10 @@ ACTION=="add|change", SUBSYSTEM=="platform", RUN+="/bin/sh -c 'chmod 0666 /sys/f
 ACTION=="add|change", SUBSYSTEM=="platform-profile", RUN+="/bin/sh -c 'chmod 0666 /sys/firmware/acpi/platform_profile /sys/class/platform-profile/*/profile 2>/dev/null || true'"
 
 # 2. Driver Universal Lenovo Ideapad ACPI (VPC*)
-ACTION=="add|change", SUBSYSTEM=="platform", KERNEL=="VPC*", RUN+="/bin/sh -c 'chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/conservation_mode /sys/bus/platform/drivers/ideapad_acpi/VPC*/rapid_charge /sys/bus/platform/drivers/ideapad_acpi/VPC*/fn_lock /sys/bus/platform/drivers/ideapad_acpi/VPC*/camera_power /sys/bus/platform/drivers/ideapad_acpi/VPC*/usb_charging /sys/bus/platform/drivers/ideapad_acpi/VPC*/touchpad /sys/bus/platform/drivers/ideapad_acpi/VPC*/fan_mode /sys/bus/platform/drivers/ideapad_acpi/VPC*/lcd_overdrive /sys/bus/platform/drivers/ideapad_acpi/VPC*/gpu_mode 2>/dev/null || true'"
+ACTION=="add|change", SUBSYSTEM=="platform", KERNEL=="VPC*", RUN+="/bin/sh -c 'chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/conservation_mode /sys/bus/platform/drivers/ideapad_acpi/VPC*/rapid_charge /sys/bus/platform/drivers/ideapad_acpi/VPC*/fn_lock /sys/bus/platform/drivers/ideapad_acpi/VPC*/usb_charging /sys/bus/platform/drivers/ideapad_acpi/VPC*/touchpad /sys/bus/platform/drivers/ideapad_acpi/VPC*/fan_mode /sys/bus/platform/drivers/ideapad_acpi/VPC*/lcd_overdrive /sys/bus/platform/drivers/ideapad_acpi/VPC*/gpu_mode 2>/dev/null || true'"
 
-# 3. Modos de Carregamento da Bateria (Rapid Charge / Long Life)
-ACTION=="add|change", SUBSYSTEM=="power_supply", RUN+="/bin/sh -c 'chmod 0666 /sys/class/power_supply/BAT*/charge_types 2>/dev/null || true'"
+# 3. Modos de Carregamento da Bateria (Rapid Charge / Long Life / ThinkPad Thresholds)
+ACTION=="add|change", SUBSYSTEM=="power_supply", RUN+="/bin/sh -c 'chmod 0666 /sys/class/power_supply/BAT*/charge_types /sys/class/power_supply/BAT*/charge_control_start_threshold /sys/class/power_supply/BAT*/charge_control_end_threshold 2>/dev/null || true'"
 
 # 4. Retroiluminação do Teclado (Kbd Backlight)
 ACTION=="add|change", SUBSYSTEM=="leds", RUN+="/bin/sh -c 'chmod 0666 /sys/class/leds/*kbd_backlight*/brightness 2>/dev/null || true'"
@@ -40,8 +41,8 @@ ACTION=="add|change", SUBSYSTEM=="leds", RUN+="/bin/sh -c 'chmod 0666 /sys/class
 # 5. Controle de CPU Turbo Boost (Intel P-State / AMD CPUFreq), Scaling Governor e EPP
 ACTION=="add|change", SUBSYSTEM=="cpu", RUN+="/bin/sh -c 'chmod 0666 /sys/devices/system/cpu/intel_pstate/no_turbo /sys/devices/system/cpu/cpufreq/boost /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference 2>/dev/null || true'"
 
-# 6. Limites de TDP Customizados (Intel RAPL PL1 / PL2) e Suspensão D3cold PCI
-ACTION=="add|change", SUBSYSTEM=="powercap", RUN+="/bin/sh -c 'chmod 0666 /sys/class/powercap/intel-rapl*/constraint_*_power_limit_uw 2>/dev/null || true'"
+# 6. Limites de TDP Customizados (Intel RAPL & RAPL-MMIO PL1 / PL2) e Suspensão D3cold PCI
+ACTION=="add|change", SUBSYSTEM=="powercap", RUN+="/bin/sh -c 'chmod 0666 /sys/class/powercap/intel-rapl*/constraint_*_power_limit_uw /sys/class/powercap/intel-rapl-mmio*/constraint_*_power_limit_uw 2>/dev/null || true'"
 ACTION=="add|change", SUBSYSTEM=="pci", RUN+="/bin/sh -c 'chmod 0666 /sys/bus/pci/devices/*/power/control 2>/dev/null || true'"
 
 # 7. Leitura de Eventos de Teclas Especiais (Tecla Copilot F8/F23, Ideapad extra buttons & Teclados)
@@ -51,13 +52,14 @@ ACTION=="add|change", SUBSYSTEM=="input", RUN+="/bin/sh -c 'chmod 0644 /dev/inpu
 
 # 8. Atributos Térmicos e de Potência Lenovo WMI Other (CPU/GPU Temp Limits, AC Offset, PPT, Overdrive) e Hwmon PWM
 ACTION=="add|change", SUBSYSTEM=="firmware-attributes", RUN+="/bin/sh -c 'chmod 0666 /sys/class/firmware-attributes/*/attributes/*/current_value 2>/dev/null || true'"
+ACTION=="add|change", SUBSYSTEM=="wmi", RUN+="/bin/sh -c 'chmod 0666 /sys/class/firmware-attributes/*/attributes/*/current_value 2>/dev/null || true'"
 ACTION=="add|change", SUBSYSTEM=="hwmon", RUN+="/bin/sh -c 'chmod 0666 /sys/class/hwmon/hwmon*/pwm* /sys/class/hwmon/hwmon*/fan*_target 2>/dev/null || true'"
 
 # 9. Controle de Economia de Energia de Rede (Wi-Fi / Ethernet PCIe Runtime PM)
 ACTION=="add|change", SUBSYSTEM=="net", RUN+="/bin/sh -c 'chmod 0666 /sys/class/net/*/device/power/control 2>/dev/null || true'"
 
-# 10. Teclado RGB 4-Zonas Lenovo Legion/LOQ (Controlador USB ITE 048d)
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="048d", MODE="0666"
+# 10. Teclado RGB 4-Zonas Lenovo Legion/LOQ (Controlador USB ITE 048d) — acesso restrito ao usuário da sessão ativa
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="048d", MODE="0660", TAG+="uaccess"
 
 # 11. Controle de Wake-on-USB (evita receptor/mouse 2.4GHz acordar notebook na mochila)
 ACTION=="add|change", SUBSYSTEM=="usb", RUN+="/bin/sh -c 'chmod 0666 /sys/bus/usb/devices/*/power/wakeup 2>/dev/null || true'"
@@ -98,8 +100,13 @@ class PermissionsManager:
                 "Ideapad extra buttons",
                 "power/wakeup",
                 "fan*_target",
+                'SUBSYSTEM=="wmi"',
+                "charge_control_end_threshold",
             )
-            return all(m in content for m in required_markers) and os.path.exists(MODPROBE_CONF_PATH)
+            has_udev = all(m in content for m in required_markers)
+            if os.path.exists("/sys/module/lenovo_wmi_other/parameters/expose_all_fans"):
+                return has_udev and os.path.exists(MODPROBE_CONF_PATH)
+            return has_udev
         except OSError:
             return False
 
@@ -113,9 +120,13 @@ class PermissionsManager:
             "mkdir -p /etc/udev/rules.d /etc/modprobe.d",
             f"cat > '{UDEV_RULE_PATH}'",
             f"chmod 644 '{UDEV_RULE_PATH}'",
-            f"printf '%s\\n' '# Ducksvantage - Telemetria RPM e controles de ventoinha Lenovo WMI' 'options lenovo_wmi_other expose_all_fans=1 relax_fan_constraint=1' > '{MODPROBE_CONF_PATH}'",
-            f"chmod 644 '{MODPROBE_CONF_PATH}'",
-            "(grep -q 'N' /sys/module/lenovo_wmi_other/parameters/expose_all_fans 2>/dev/null && modprobe -r lenovo_wmi_other 2>/dev/null && modprobe lenovo_wmi_other expose_all_fans=1 relax_fan_constraint=1 2>/dev/null) || true",
+            (
+                f"if [ -e /sys/module/lenovo_wmi_other/parameters/expose_all_fans ] || modinfo -p lenovo_wmi_other 2>/dev/null | grep -q expose_all_fans; then "
+                f"printf '%s\\n' '# Ducksvantage - Telemetria RPM e controles de ventoinha Lenovo WMI' 'options lenovo_wmi_other expose_all_fans=1 relax_fan_constraint=1' > '{MODPROBE_CONF_PATH}' && "
+                f"chmod 644 '{MODPROBE_CONF_PATH}' && "
+                f"(grep -q 'N' /sys/module/lenovo_wmi_other/parameters/expose_all_fans 2>/dev/null && modprobe -r lenovo_wmi_other 2>/dev/null && modprobe lenovo_wmi_other expose_all_fans=1 relax_fan_constraint=1 2>/dev/null) || true; "
+                f"else rm -f '{MODPROBE_CONF_PATH}' 2>/dev/null || true; fi"
+            ),
             "udevadm control --reload-rules",
             "udevadm trigger",
             "chmod 0666 /sys/firmware/acpi/platform_profile 2>/dev/null || true",
@@ -123,19 +134,18 @@ class PermissionsManager:
             "chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/conservation_mode 2>/dev/null || true",
             "chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/rapid_charge 2>/dev/null || true",
             "chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/fn_lock 2>/dev/null || true",
-            "chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/camera_power 2>/dev/null || true",
             "chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/usb_charging 2>/dev/null || true",
             "chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/touchpad 2>/dev/null || true",
             "chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/fan_mode 2>/dev/null || true",
             "chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/lcd_overdrive 2>/dev/null || true",
             "chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/gpu_mode 2>/dev/null || true",
-            "chmod 0666 /sys/class/power_supply/BAT*/charge_types 2>/dev/null || true",
+            "chmod 0666 /sys/class/power_supply/BAT*/charge_types /sys/class/power_supply/BAT*/charge_control_start_threshold /sys/class/power_supply/BAT*/charge_control_end_threshold 2>/dev/null || true",
             "chmod 0666 /sys/class/leds/*kbd_backlight*/brightness 2>/dev/null || true",
             "chmod 0666 /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null || true",
             "chmod 0666 /sys/devices/system/cpu/cpufreq/boost 2>/dev/null || true",
             "chmod 0666 /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor 2>/dev/null || true",
             "chmod 0666 /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference 2>/dev/null || true",
-            "chmod 0666 /sys/class/powercap/intel-rapl*/constraint_*_power_limit_uw 2>/dev/null || true",
+            "chmod 0666 /sys/class/powercap/intel-rapl*/constraint_*_power_limit_uw /sys/class/powercap/intel-rapl-mmio*/constraint_*_power_limit_uw 2>/dev/null || true",
             "chmod 0666 /sys/bus/pci/devices/*/power/control 2>/dev/null || true",
             "chmod 0666 /sys/class/firmware-attributes/*/attributes/*/current_value 2>/dev/null || true",
             "chmod 0666 /sys/class/hwmon/hwmon*/pwm* /sys/class/hwmon/hwmon*/fan*_target 2>/dev/null || true",
@@ -169,9 +179,26 @@ class PermissionsManager:
             return False, f"Exceção durante execução do pkexec: {e}"
 
     @staticmethod
+    def _is_allowed_sysfs_path(path: str) -> bool:
+        norm = os.path.abspath(str(path or ""))
+        return norm.startswith("/sys/") or norm.startswith("/dev/")
+
+    @staticmethod
+    def _is_safe_direct_write_path(path: str) -> bool:
+        norm = os.path.abspath(str(path or ""))
+        if norm.startswith(("/sys/", "/dev/")):
+            return True
+        # Permite diretórios temporários para suíte de testes mantendo bloqueio em /etc, /usr, etc.
+        import tempfile as _tf
+        tmp_base = os.path.abspath(_tf.gettempdir()) + os.sep
+        return norm.startswith(tmp_base)
+
+    @staticmethod
     def write_sysfs_value(path: str, value: str, allow_elevation: bool = True) -> Tuple[bool, str]:
         if not path or not os.path.exists(path):
             return False, f"Caminho sysfs inexistente: {path}"
+        if not PermissionsManager._is_safe_direct_write_path(path):
+            return False, f"Caminho não permitido fora de /sys ou /dev: {path}"
 
         clean_val = str(value).strip()
 
@@ -186,10 +213,14 @@ class PermissionsManager:
 
         if not allow_elevation:
             return False, f"Permissão negada em {path} (elevação desativada para operações de plano de fundo)."
+        if not PermissionsManager._is_allowed_sysfs_path(path):
+            return False, f"Elevação Polkit recusada fora de /sys ou /dev: {path}"
 
         if shutil.which("pkexec"):
             try:
-                cmd = f"echo '{clean_val}' > '{path}' && chmod 0666 '{path}'"
+                q_val = shlex.quote(clean_val)
+                q_path = shlex.quote(path)
+                cmd = f"printf '%s' {q_val} > {q_path} && chmod 0666 {q_path}"
                 res = subprocess.run(["pkexec", "sh", "-c", cmd], capture_output=True, text=True, timeout=10)
                 if res.returncode == 0:
                     return True, "Aplicado via elevação Polkit (permissão liberada para a sessão)."
@@ -205,6 +236,9 @@ class PermissionsManager:
         valid_pairs = [(p, str(v).strip()) for p, v in pairs if p and os.path.exists(p)]
         if not valid_pairs:
             return False, "Nenhum nó sysfs válido encontrado para escrita."
+        for path, _ in valid_pairs:
+            if not PermissionsManager._is_safe_direct_write_path(path):
+                return False, f"Caminho não permitido fora de /sys ou /dev: {path}"
 
         need_pkexec = False
         for path, val in valid_pairs:
@@ -222,10 +256,15 @@ class PermissionsManager:
 
         if not allow_elevation:
             return False, "Permissão negada nos nós de potência (elevação desativada)."
+        if not all(PermissionsManager._is_allowed_sysfs_path(p) for p, _ in valid_pairs):
+            return False, "Elevação Polkit recusada fora de /sys ou /dev."
 
         if shutil.which("pkexec"):
             try:
-                cmds = [f"echo '{val}' > '{path}' && chmod 0666 '{path}'" for path, val in valid_pairs]
+                cmds = [
+                    f"printf '%s' {shlex.quote(val)} > {shlex.quote(path)} && chmod 0666 {shlex.quote(path)}"
+                    for path, val in valid_pairs
+                ]
                 res = subprocess.run(["pkexec", "sh", "-c", " && ".join(cmds)], capture_output=True, text=True, timeout=10)
                 if res.returncode == 0:
                     return True, "Limites aplicados via Polkit e liberados para a sessão."
