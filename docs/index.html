@@ -1,1090 +1,868 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>DucksVantage - O Lenovo Vantage que o Linux Merece</title>
-  
-  <!-- Metadados de SEO & Redes Sociais -->
-  <meta name="description" content="Controle de hardware, energia e ventoinhas para Lenovo Legion, LOQ, IdeaPad e Yoga no Linux. Feito em Python + PyQt6, 100% nativo, sem Electron e sem telemetria.">
-  <meta name="keywords" content="Lenovo, Vantage, Legion, LOQ, IdeaPad, Linux, ACPI, PyQt6, CachyOS, Arch Linux, max-power, OSD, Fn+Q">
-  <meta name="author" content="Patopatetico2-lab">
-  <meta property="og:title" content="DucksVantage - O Lenovo Vantage que o Linux Merece">
-  <meta property="og:description" content="Controle térmico de precisão, limite de carga em 80%, pop-up OSD do Fn+Q e perfil Max-Power no Linux sem Electron.">
-  <meta property="og:type" content="website">
-  <meta property="og:url" content="https://patopatetico2-lab.github.io/DucksVantage/">
-  <meta property="og:image" content="assets/images/og-preview.svg">
-  
-  <!-- Favicon com o Patinho Oficial -->
-  <link rel="icon" type="image/svg+xml" href="assets/icons/ducksvantage_logo.svg">
-  
-  <!-- Fontes do Google (Inter & JetBrains Mono) -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
-  
-  <!-- Estilos da Landing Page -->
-  <link rel="stylesheet" href="css/style.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DucksVantage — Controle térmico, energia e hardware Lenovo no Linux</title>
+  <meta name="description" content="DucksVantage é um gerenciador open-source em Python + PyQt6 para notebooks Lenovo (Legion, LOQ, ThinkPad, IdeaPad e Yoga) no Linux: perfis térmicos, max-power, diagnóstico de hardware, Waybar e limite de bateria." />
+  <meta name="keywords" content="DucksVantage, Lenovo Vantage Linux, Legion Linux, LOQ Linux, ThinkPad Linux, IdeaPad ACPI, lenovo-wmi-gamezone, max-power, Fn+Q OSD, Waybar Lenovo, PyQt6" />
+  <meta name="author" content="Arthur (Patopatetico2-lab)" />
+  <meta name="robots" content="index, follow" />
+
+  <script>
+    try {
+      var savedTheme = localStorage.getItem('ducksvantage-theme');
+      if (savedTheme === 'light' || savedTheme === 'dark') {
+        document.documentElement.setAttribute('data-theme', savedTheme);
+      }
+    } catch (_) {}
+  </script>
+
+  <link rel="canonical" href="https://patopatetico2-lab.github.io/DucksVantage/" />
+  <link rel="icon" type="image/svg+xml" href="assets/icons/ducksvantage_logo.svg" />
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="DucksVantage" />
+  <meta property="og:url" content="https://patopatetico2-lab.github.io/DucksVantage/" />
+  <meta property="og:title" content="DucksVantage — Controle térmico, energia e hardware Lenovo no Linux" />
+  <meta property="og:description" content="Perfis térmicos (incluindo max-power), diagnóstico automático, limite de bateria, TDP AMD Ryzen, Waybar/JSON e pop-up Fn+Q no Linux sem Electron." />
+  <meta property="og:image" content="https://patopatetico2-lab.github.io/DucksVantage/assets/images/og-preview.svg" />
+  <meta property="og:locale" content="pt_BR" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="DucksVantage — Controle de hardware Lenovo no Linux" />
+  <meta name="twitter:description" content="Python + PyQt6 direto no /sys/ para Legion, LOQ, ThinkPad, IdeaPad e Yoga. Sem Electron e sem telemetria." />
+
+  <!-- Structured Data -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "DucksVantage",
+    "softwareVersion": "2.5.0",
+    "url": "https://patopatetico2-lab.github.io/DucksVantage/",
+    "downloadUrl": "https://github.com/Patopatetico2-lab/DucksVantage/releases/latest",
+    "codeRepository": "https://github.com/Patopatetico2-lab/DucksVantage",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Linux",
+    "programmingLanguage": "Python",
+    "runtimePlatform": "PyQt6",
+    "license": "https://opensource.org/licenses/MIT",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "author": {
+      "@type": "Person",
+      "name": "Arthur (Patopatetico2-lab)",
+      "url": "https://github.com/Patopatetico2-lab"
+    },
+    "description": "Gerenciador open-source de energia, perfis térmicos, ventoinhas, diagnóstico de hardware e automação para notebooks Lenovo (Legion, LOQ, ThinkPad, IdeaPad e Yoga) no Linux."
+  }
+  </script>
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
 
-  <!-- Gradientes Globais SVG para os Gauges e Ícones -->
-  <svg width="0" height="0" style="position: absolute;">
-    <defs>
-      <linearGradient id="cpuGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="#2D58DE"/>
-        <stop offset="100%" stop-color="#00FAF3"/>
-      </linearGradient>
-      <linearGradient id="gpuGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="#FF9F00"/>
-        <stop offset="100%" stop-color="#FF2815"/>
-      </linearGradient>
-      <linearGradient id="ramGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="#7800BF"/>
-        <stop offset="100%" stop-color="#FF2AE8"/>
-      </linearGradient>
-    </defs>
-  </svg>
-
-  <!-- ====================================================================
-       NAVBAR
-       ==================================================================== -->
-  <nav class="navbar">
-    <div class="container nav-container">
+  <header class="site-header">
+    <div class="container header-inner">
       <a href="#" class="brand">
-        <img src="assets/icons/ducksvantage_logo.svg" alt="DucksVantage Logo" class="brand-icon">
-        <span class="brand-text">DUCKS<span>VANTAGE</span></span>
-        <span class="brand-badge">v2.5</span>
+        <img src="assets/icons/ducksvantage_logo.svg" alt="DucksVantage" width="28" height="28" />
+        <span class="brand-name">Ducks<span>Vantage</span></span>
       </a>
 
-      <ul class="nav-links">
-        <li><a href="#simulador">Simulador Vivo</a></li>
-        <li><a href="#por-que">Por Que o Ducks?</a></li>
-        <li><a href="#recursos">Recursos</a></li>
-        <li><a href="#comparativo">Comparativo</a></li>
-        <li><a href="#terminal">Terminal CLI</a></li>
-        <li><a href="#instalacao">Instalação</a></li>
-        <li><a href="#faq">FAQ</a></li>
-      </ul>
-
-      <div class="nav-actions">
-        <a href="https://github.com/Patopatetico2-lab/DucksVantage" target="_blank" class="btn-github" id="nav-github-link">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
-          </svg>
-          <span>Star no GitHub</span>
-        </a>
-        <a href="#instalacao" class="btn-cta">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-            <polyline points="7 10 12 15 17 10"/>
-            <line x1="12" y1="15" x2="12" y2="3"/>
-          </svg>
-          <span>Instalar Agora</span>
-        </a>
-        <button class="mobile-toggle" aria-label="Abrir Menu">☰</button>
-      </div>
-    </div>
-  </nav>
-
-  <!-- ====================================================================
-       HERO SECTION
-       ==================================================================== -->
-  <header class="hero">
-    <div class="hero-glow"></div>
-    <div class="container">
-      
-      <div class="hero-pill">
-        <span class="hero-pill-dot"></span>
-        <span>DucksVantage v2.5 • 100% Nativo no Linux • Zero Telemetria</span>
-      </div>
-
-      <h1 class="hero-title">
-        O Lenovo Vantage que o seu Linux<br>
-        <span class="gradient-text">sempre teve direito.</span>
-      </h1>
-
-      <p class="hero-subtitle">
-        Controle térmico de precisão com suporte ao <b>Max-Power</b>, limite de carga em <b>80%</b> para salvar a bateria, curva de ventoinhas, pop-up <b>OSD no Fn + Q</b> e remapeador da tecla Copilot — sem Electron e gastando míseros <b>35 MB de RAM</b>.
-      </p>
-
-      <div class="hero-actions">
-        <a href="https://github.com/Patopatetico2-lab/DucksVantage/releases/latest" target="_blank" class="btn-hero-primary">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-            <polyline points="7 10 12 15 17 10"/>
-            <line x1="12" y1="15" x2="12" y2="3"/>
-          </svg>
-          <span>Baixar Instaladores (v2.5.0)</span>
-        </a>
-        <a href="#simulador" class="btn-hero-secondary">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-            <polygon points="5 3 19 12 5 21 5 3"/>
-          </svg>
-          <span>Testar Simulador Interativo</span>
-        </a>
-      </div>
-
-      <!-- Quick Install Box (Copiar em 1 Clique) -->
-      <div class="install-command-box">
-        <span class="prefix">bash &gt;</span>
-        <code>git clone https://github.com/Patopatetico2-lab/DucksVantage.git &amp;&amp; cd DucksVantage &amp;&amp; sudo ./install.sh</code>
-        <button class="btn-copy" data-clipboard="git clone https://github.com/Patopatetico2-lab/DucksVantage.git && cd DucksVantage && sudo ./install.sh">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-          </svg>
-          <span>Copiar</span>
-        </button>
-      </div>
-
-      <!-- Stats Grid -->
-      <div class="hero-stats">
-        <div class="stat-card">
-          <div class="stat-val accent-cyan">~35 MB</div>
-          <div class="stat-label">RAM em Uso (Vs 800MB+ no Windows)</div>
+      <nav class="site-nav" aria-label="Navegação principal">
+        <a href="#simulador" class="hide-mobile">Simulador</a>
+        <a href="#recursos" class="hide-mobile">Recursos</a>
+        <a href="#compatibilidade" class="hide-mobile">Hardware</a>
+        <a href="#terminal" class="hide-mobile">CLI / Waybar</a>
+        <a href="#instalacao" class="hide-mobile">Instalar</a>
+        <a href="#faq" class="hide-mobile">FAQ</a>
+        <a href="https://github.com/Patopatetico2-lab/DucksVantage" target="_blank" rel="noopener">GitHub</a>
+        <div class="nav-controls">
+          <button class="icon-btn" id="themeToggle" type="button" aria-label="Alternar tema claro/escuro" title="Alternar tema">
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
         </div>
-        <div class="stat-card">
-          <div class="stat-val accent-purple">Max-Power</div>
-          <div class="stat-label">Desbloqueio de Potência Máxima do EC</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-val accent-green">80% Limit</div>
-          <div class="stat-label">Modo Conservação que Duplica Vida Útil</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-val accent-red">Fn + Q</div>
-          <div class="stat-label">OSD Flutuante sem Minimizar Jogos</div>
-        </div>
-      </div>
-
+      </nav>
     </div>
   </header>
 
-  <!-- ====================================================================
-       INTERACTIVE SIMULATOR (DASHBOARD AO VIVO)
-       ==================================================================== -->
-  <section class="simulator-section" id="simulador">
-    <div class="container">
-      
-      <div class="section-header">
-        <span class="section-tag">SIMULADOR VIVO</span>
-        <h2 class="section-title">Experimente o DucksVantage Agora</h2>
-        <p class="section-desc">
-          Clique nos perfis térmicos, ative os switches do painel Edge e veja os medidores circulares e o pop-up OSD reagindo exatamente como no seu notebook Lenovo com Linux.
-        </p>
-      </div>
-
-      <!-- Janela do App DucksVantage -->
-      <div class="app-window">
-        <!-- Titlebar -->
-        <div class="window-titlebar">
-          <div class="window-controls">
-            <span class="win-dot dot-red"></span>
-            <span class="win-dot dot-yellow"></span>
-            <span class="win-dot dot-green"></span>
-          </div>
-          <div class="window-title">
-            <img src="assets/icons/ducksvantage_logo.svg" width="16" height="16" alt="Duck icon">
-            <span>DucksVantage v2.5 • Lenovo Legion Pro 5 16ARX8</span>
-            <span class="window-chip">Linux 6.12 (CachyOS)</span>
-          </div>
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-top">
           <div>
-            <button id="btn-sound-toggle" class="btn-audio-toggle" title="Alternar som do atalho Fn+Q">🔊 Som OSD</button>
+            <p class="hero-meta">v2.5.0 &middot; MIT &middot; Python + PyQt6 &middot; Wayland &amp; X11</p>
+            <h1>Controle de energia e hardware para Lenovo no Linux.</h1>
+            <p class="hero-lead">
+              Lê e grava direto no que o kernel expõe (<code>ideapad_acpi</code>, <code>lenovo-wmi-gamezone</code>, <code>thinkpad_acpi</code>, RAPL, <code>hwmon</code> e NVML) — sem Electron, sem telemetria e com suporte a Legion, LOQ, ThinkPad, IdeaPad e Yoga.
+            </p>
+          </div>
+
+          <div class="hero-right">
+            <div class="hero-actions">
+              <a href="#instalacao" class="btn btn-primary">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span>Instalar v2.5.0</span>
+              </a>
+              <a href="https://github.com/Patopatetico2-lab/DucksVantage/releases/latest" target="_blank" rel="noopener" class="btn btn-outline">
+                <span>Releases no GitHub</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>
+              </a>
+            </div>
+
+            <div class="quick-cmd">
+              <code><span class="prompt">$</span>git clone https://github.com/Patopatetico2-lab/DucksVantage.git &amp;&amp; cd DucksVantage &amp;&amp; sudo ./install.sh</code>
+              <button class="copy-btn" type="button" data-copy="git clone https://github.com/Patopatetico2-lab/DucksVantage.git && cd DucksVantage && sudo ./install.sh">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                <span>Copiar</span>
+              </button>
+            </div>
           </div>
         </div>
 
-        <div class="app-body">
-          <!-- Sidebar -->
-          <aside class="app-sidebar">
-            <ul class="app-nav-list">
-              <li class="app-nav-item active">
-                <img src="assets/icons/nav_dashboard_active.svg" alt="Dashboard">
-                <span>Dashboard</span>
-              </li>
-              <li class="app-nav-item">
-                <img src="assets/icons/nav_performance.svg" alt="Performance">
-                <span>Desempenho</span>
-              </li>
-              <li class="app-nav-item">
-                <img src="assets/icons/nav_battery.svg" alt="Bateria">
-                <span>Bateria &amp; Energia</span>
-              </li>
-              <li class="app-nav-item">
-                <img src="assets/icons/nav_about.svg" alt="Sobre">
-                <span>Sobre o App</span>
-              </li>
+        <div class="specs-strip" aria-label="Resumo técnico">
+          <div class="spec-cell">
+            <div class="spec-value">~30–35 MB</div>
+            <div class="spec-label">RAM em repouso na bandeja (PyQt6 nativo)</div>
+          </div>
+          <div class="spec-cell">
+            <div class="spec-value">max-power</div>
+            <div class="spec-label">4º perfil WMI + controle real de ventoinhas</div>
+          </div>
+          <div class="spec-cell">
+            <div class="spec-value">80% / ThinkPad</div>
+            <div class="spec-label">Conservação IdeaPad/LOQ e limiares dual-bateria</div>
+          </div>
+          <div class="spec-cell">
+            <div class="spec-value">CLI + Waybar</div>
+            <div class="spec-label">Saída JSON, diagnóstico e widget Plasma 6</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Simulator -->
+    <section class="section section-band" id="simulador">
+      <div class="container">
+        <div class="sim-head">
+          <div>
+            <h2 class="section-heading">Prévia interativa do painel</h2>
+            <p class="section-sub">Troque o perfil térmico ou mexa nos switches Edge abaixo para ver os medidores e o aviso OSD de <code>Fn + Q</code> reagirem.</p>
+          </div>
+          <span class="sim-note">Dados ilustrativos de exemplo</span>
+        </div>
+
+        <div class="app-window" role="region" aria-label="Simulador da interface do DucksVantage">
+          <div class="win-bar">
+            <div class="win-bar-left">
+              <img src="assets/icons/ducksvantage_logo.svg" alt="" width="18" height="18" />
+              <span class="win-bar-title">DucksVantage v2.5.0 &middot; Lenovo Legion / LOQ</span>
+              <span class="win-kernel">Linux 6.12+</span>
+            </div>
+            <div class="win-bar-right">
+              <span>Ctrl+K</span>
+              <span class="win-glyphs" aria-hidden="true">&#8212; &#9633; &#215;</span>
+            </div>
+          </div>
+
+          <div class="app-body">
+            <aside class="app-sidebar" aria-hidden="true">
+              <ul class="app-nav">
+                <li class="active">
+                  <img src="assets/icons/nav_dashboard_active.svg" alt="" />
+                  <span>Dashboard</span>
+                </li>
+                <li>
+                  <img src="assets/icons/nav_performance.svg" alt="" />
+                  <span>CPU &amp; Térmico</span>
+                </li>
+                <li>
+                  <img src="assets/icons/nav_gpu.svg" alt="" />
+                  <span>GPU &amp; Tela</span>
+                </li>
+                <li>
+                  <img src="assets/icons/nav_automation.svg" alt="" />
+                  <span>Automação</span>
+                </li>
+                <li>
+                  <img src="assets/icons/nav_battery.svg" alt="" />
+                  <span>Bateria</span>
+                </li>
+                <li>
+                  <img src="assets/icons/nav_lighting.svg" alt="" />
+                  <span>RGB</span>
+                </li>
+                <li>
+                  <img src="assets/icons/nav_about.svg" alt="" />
+                  <span>Diagnóstico</span>
+                </li>
+              </ul>
+
+              <div class="app-sidebar-foot">
+                <strong>SYSFS DIRETO</strong>
+                <div>Sem telemetria<br />Licença MIT</div>
+              </div>
+            </aside>
+
+            <div class="app-main">
+              <div class="gauges-row">
+                <div class="gauge-card">
+                  <div class="gauge-top">
+                    <span class="gauge-name">CPU</span>
+                    <span class="gauge-tag" id="sim-cpu-tag">balanced</span>
+                  </div>
+                  <div class="gauge-ring">
+                    <svg viewBox="0 0 100 100" aria-hidden="true">
+                      <circle class="gauge-track" cx="50" cy="50" r="45"></circle>
+                      <circle id="sim-cpu-circle" class="gauge-arc arc-cpu" cx="50" cy="50" r="45"></circle>
+                    </svg>
+                    <div class="gauge-center">
+                      <div class="gauge-val" id="sim-cpu-val">24%</div>
+                      <div class="gauge-sub">USO</div>
+                    </div>
+                  </div>
+                  <div class="gauge-foot">
+                    <span id="sim-cpu-clock">3.8 GHz</span>
+                    <span id="sim-cpu-temp">52°C</span>
+                  </div>
+                </div>
+
+                <div class="gauge-card">
+                  <div class="gauge-top">
+                    <span class="gauge-name">GPU dGPU</span>
+                    <span class="gauge-tag" id="sim-gpu-tag">NVML</span>
+                  </div>
+                  <div class="gauge-ring">
+                    <svg viewBox="0 0 100 100" aria-hidden="true">
+                      <circle class="gauge-track" cx="50" cy="50" r="45"></circle>
+                      <circle id="sim-gpu-circle" class="gauge-arc arc-gpu" cx="50" cy="50" r="45"></circle>
+                    </svg>
+                    <div class="gauge-center">
+                      <div class="gauge-val" id="sim-gpu-val">32%</div>
+                      <div class="gauge-sub">RTX / 8 GB</div>
+                    </div>
+                  </div>
+                  <div class="gauge-foot">
+                    <span id="sim-gpu-watt">45 W</span>
+                    <span id="sim-gpu-temp">54°C</span>
+                  </div>
+                </div>
+
+                <div class="gauge-card">
+                  <div class="gauge-top">
+                    <span class="gauge-name">RAM DDR5</span>
+                    <span class="gauge-tag">16 GB</span>
+                  </div>
+                  <div class="gauge-ring">
+                    <svg viewBox="0 0 100 100" aria-hidden="true">
+                      <circle class="gauge-track" cx="50" cy="50" r="45"></circle>
+                      <circle id="sim-ram-circle" class="gauge-arc arc-ram" cx="50" cy="50" r="45"></circle>
+                    </svg>
+                    <div class="gauge-center">
+                      <div class="gauge-val" id="sim-ram-val">6.2 GB</div>
+                      <div class="gauge-sub" id="sim-ram-free">LIVRE 9.8 GB</div>
+                    </div>
+                  </div>
+                  <div class="gauge-foot">
+                    <span>spd5118</span>
+                    <span>41°C</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="sim-panel">
+                <div class="sim-panel-head">
+                  <h3>
+                    <img src="assets/icons/fan.svg" width="16" height="16" alt="" />
+                    <span>Perfis térmicos ACPI / WMI (Fn + Q)</span>
+                  </h3>
+                  <span>Clique para testar o OSD</span>
+                </div>
+                <div class="thermal-grid">
+                  <button class="thermal-btn" type="button" data-mode="quiet">
+                    <img src="assets/icons/thermal_quiet.svg" alt="" />
+                    <div class="mode-title">Silencioso</div>
+                    <div class="mode-desc">low-power · menor ruído</div>
+                  </button>
+                  <button class="thermal-btn active-balanced" type="button" data-mode="balanced">
+                    <img src="assets/icons/thermal_balanced.svg" alt="" />
+                    <div class="mode-title">Equilibrado</div>
+                    <div class="mode-desc">balanced · uso diário</div>
+                  </button>
+                  <button class="thermal-btn" type="button" data-mode="performance">
+                    <img src="assets/icons/thermal_performance.svg" alt="" />
+                    <div class="mode-title">Desempenho</div>
+                    <div class="mode-desc">performance · jogos</div>
+                  </button>
+                  <button class="thermal-btn" type="button" data-mode="max-power">
+                    <img src="assets/icons/thermal_max_power.svg" alt="" />
+                    <div class="mode-title">Max-Power</div>
+                    <div class="mode-desc">max-power · teto EC</div>
+                  </button>
+                </div>
+              </div>
+
+              <div class="sim-panel">
+                <div class="sim-panel-head">
+                  <h3>
+                    <img src="assets/icons/tools.svg" width="16" height="16" alt="" />
+                    <span>Painel rápido Edge</span>
+                  </h3>
+                  <span>Conservação e Carga Rápida se excluem mutuamente</span>
+                </div>
+                <div class="switches-grid">
+                  <div class="switch-item">
+                    <div class="switch-meta">
+                      <img src="assets/icons/edge_conservation.svg" alt="" />
+                      <div>
+                        <div class="switch-title">Conservação</div>
+                        <div class="switch-sub">Trava em ~80%</div>
+                      </div>
+                    </div>
+                    <label class="toggle" aria-label="Modo Conservação">
+                      <input type="checkbox" id="toggle-conservation" checked />
+                      <span class="toggle-track"></span>
+                    </label>
+                  </div>
+
+                  <div class="switch-item">
+                    <div class="switch-meta">
+                      <img src="assets/icons/edge_rapid_charge.svg" alt="" />
+                      <div>
+                        <div class="switch-title">Carga Rápida</div>
+                        <div class="switch-sub">Rapid Charge</div>
+                      </div>
+                    </div>
+                    <label class="toggle" aria-label="Carga Rápida">
+                      <input type="checkbox" id="toggle-rapid" />
+                      <span class="toggle-track"></span>
+                    </label>
+                  </div>
+
+                  <div class="switch-item">
+                    <div class="switch-meta">
+                      <img src="assets/icons/edge_touchpad.svg" alt="" />
+                      <div>
+                        <div class="switch-title">Travar touchpad</div>
+                        <div class="switch-sub">Evita toque em jogo</div>
+                      </div>
+                    </div>
+                    <label class="toggle" aria-label="Travar touchpad">
+                      <input type="checkbox" id="toggle-touchpad" />
+                      <span class="toggle-track"></span>
+                    </label>
+                  </div>
+
+                  <div class="switch-item">
+                    <div class="switch-meta">
+                      <img src="assets/icons/copilot_key.svg" alt="" />
+                      <div>
+                        <div class="switch-title">Tecla Copilot</div>
+                        <div class="switch-sub">F23 &#8594; Mute</div>
+                      </div>
+                    </div>
+                    <label class="toggle" aria-label="Remapear tecla Copilot">
+                      <input type="checkbox" id="toggle-copilot" checked />
+                      <span class="toggle-track"></span>
+                    </label>
+                  </div>
+
+                  <div class="switch-item">
+                    <div class="switch-meta">
+                      <img src="assets/icons/eco_travel.svg" alt="" />
+                      <div>
+                        <div class="switch-title">Modo Viagem</div>
+                        <div class="switch-sub">D3cold + 15W + eco</div>
+                      </div>
+                    </div>
+                    <label class="toggle" aria-label="Modo Viagem">
+                      <input type="checkbox" id="toggle-eco" />
+                      <span class="toggle-track"></span>
+                    </label>
+                  </div>
+
+                  <div class="switch-item">
+                    <div class="switch-meta">
+                      <img src="assets/icons/edge_fn_lock.svg" alt="" />
+                      <div>
+                        <div class="switch-title">RGB reativo</div>
+                        <div class="switch-sub">Segue o perfil</div>
+                      </div>
+                    </div>
+                    <label class="toggle" aria-label="RGB reativo">
+                      <input type="checkbox" id="toggle-rgb" checked />
+                      <span class="toggle-track"></span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div class="sim-osd" id="sim-osd" role="status" aria-live="polite">
+                <img src="assets/icons/thermal_balanced.svg" id="osd-icon" alt="" />
+                <div>
+                  <div class="osd-title" id="osd-title">Modo Equilibrado</div>
+                  <div class="osd-desc" id="osd-desc">balanced · uso diário</div>
+                </div>
+                <span class="osd-key">Fn + Q</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Context: Why DucksVantage -->
+    <section class="section" id="por-que">
+      <div class="container">
+        <h2 class="section-heading">Por que não usar só o Vantage ou scripts soltos?</h2>
+        <p class="section-sub">O DucksVantage nasceu para evitar tanto o peso do app oficial do Windows quanto ficar dando <code>echo 1 | sudo tee ...</code> no terminal toda vez que tira o notebook da tomada.</p>
+
+        <div class="context-grid">
+          <div class="context-col">
+            <div class="context-eyebrow">Windows</div>
+            <h3>Lenovo Vantage oficial</h3>
+            <p>Útil no Windows, mas pesado e cheio de serviços extras.</p>
+            <ul class="context-list">
+              <li>Consumo típico na casa de 700 MB a 1,2 GB de RAM</li>
+              <li>Vários serviços de fundo e anúncios de garantia</li>
+              <li>Não existe para Linux</li>
             </ul>
+          </div>
 
-            <div class="sidebar-brand-box">
-              <span class="lenovo-red-badge">LEGION</span>
-              <p style="font-size: 0.7rem; color: #8b949e; margin-top: 6px;">Zero Telemetria • Open Source</p>
-            </div>
-          </aside>
+          <div class="context-col">
+            <div class="context-eyebrow">Terminal</div>
+            <h3>Scripts avulsos</h3>
+            <p>Funcionam, mas viram manutenção manual a cada update.</p>
+            <ul class="context-list">
+              <li>Sem retorno visual quando aperta <code>Fn + Q</code></li>
+              <li>Costumam pedir senha <code>sudo</code> ou quebrar em nós sysfs</li>
+              <li>Não checam <code>D3cold</code> antes de ler a GPU NVIDIA</li>
+            </ul>
+          </div>
 
-          <!-- Dashboard Content -->
-          <main class="app-content">
-
-            <!-- 1. Gauges Circulares QPainter -->
-            <div class="gauges-row">
-              <!-- CPU Gauge -->
-              <div class="gauge-card">
-                <div class="gauge-header">
-                  <span class="gauge-label">CPU (Ryzen 7)</span>
-                  <span class="gauge-badge" style="color: #00FAF3;">Turbo ON</span>
-                </div>
-                <div class="gauge-svg-container">
-                  <svg class="gauge-svg" viewBox="0 0 100 100">
-                    <circle class="gauge-bg-circle" cx="50" cy="50" r="45"></circle>
-                    <circle id="sim-cpu-circle" class="gauge-progress-circle circle-cpu" cx="50" cy="50" r="45"></circle>
-                  </svg>
-                  <div class="gauge-center-text">
-                    <div class="gauge-val" id="sim-cpu-val">24%</div>
-                    <div class="gauge-unit">USO TOTAL</div>
-                  </div>
-                </div>
-                <div class="gauge-footer-meta">
-                  <span id="sim-cpu-clock">3.8 GHz</span>
-                  <span id="sim-cpu-temp" style="color: #00FAF3;">52°C</span>
-                </div>
-              </div>
-
-              <!-- GPU Gauge -->
-              <div class="gauge-card">
-                <div class="gauge-header">
-                  <span class="gauge-label">GPU (RTX 4060)</span>
-                  <span class="gauge-badge" style="color: #FF9F00;">115W TGP</span>
-                </div>
-                <div class="gauge-svg-container">
-                  <svg class="gauge-svg" viewBox="0 0 100 100">
-                    <circle class="gauge-bg-circle" cx="50" cy="50" r="45"></circle>
-                    <circle id="sim-gpu-circle" class="gauge-progress-circle circle-gpu" cx="50" cy="50" r="45"></circle>
-                  </svg>
-                  <div class="gauge-center-text">
-                    <div class="gauge-val" id="sim-gpu-val">32%</div>
-                    <div class="gauge-unit">VRAM 8GB</div>
-                  </div>
-                </div>
-                <div class="gauge-footer-meta">
-                  <span id="sim-gpu-watt">45W</span>
-                  <span id="sim-gpu-temp" style="color: #FF9F00;">54°C</span>
-                </div>
-              </div>
-
-              <!-- RAM Gauge -->
-              <div class="gauge-card">
-                <div class="gauge-header">
-                  <span class="gauge-label">RAM DDR5</span>
-                  <span class="gauge-badge" style="color: #FF2AE8;">16 GB 4800MHz</span>
-                </div>
-                <div class="gauge-svg-container">
-                  <svg class="gauge-svg" viewBox="0 0 100 100">
-                    <circle class="gauge-bg-circle" cx="50" cy="50" r="45"></circle>
-                    <circle id="sim-ram-circle" class="gauge-progress-circle circle-ram" cx="50" cy="50" r="45"></circle>
-                  </svg>
-                  <div class="gauge-center-text">
-                    <div class="gauge-val" id="sim-ram-val">6.2 GB</div>
-                    <div class="gauge-unit">LIVRE 9.8 GB</div>
-                  </div>
-                </div>
-                <div class="gauge-footer-meta">
-                  <span>SPD Temp: 41°C</span>
-                  <span style="color: #FF2AE8;">Dual-Channel</span>
-                </div>
-              </div>
-            </div>
-
-            <!-- 2. Thermal Profiles (Perfis Térmicos) -->
-            <div class="thermal-section-card">
-              <div class="card-title-row">
-                <h4>
-                  <img src="assets/icons/fan.svg" width="18" height="18" alt="Fan icon">
-                  Perfis Térmicos do Kernel &amp; ACPI (Atalho Fn + Q)
-                </h4>
-                <span class="hint-pill">Clique em um modo para testar o OSD!</span>
-              </div>
-
-              <div class="thermal-modes-grid">
-                <!-- Modo Silencioso -->
-                <div class="thermal-btn" data-mode="quiet">
-                  <img src="assets/icons/thermal_quiet.svg" class="mode-icon" alt="Quiet">
-                  <div class="mode-name">Silencioso</div>
-                  <div class="mode-desc">Ventoinhas quase inaudíveis</div>
-                </div>
-
-                <!-- Modo Equilibrado -->
-                <div class="thermal-btn active-balanced" data-mode="balanced">
-                  <img src="assets/icons/thermal_balanced.svg" class="mode-icon" alt="Balanced">
-                  <div class="mode-name">Equilibrado</div>
-                  <div class="mode-desc">Ajuste dinâmico inteligente</div>
-                </div>
-
-                <!-- Modo Desempenho -->
-                <div class="thermal-btn" data-mode="performance">
-                  <img src="assets/icons/thermal_performance.svg" class="mode-icon" alt="Performance">
-                  <div class="mode-name">Desempenho</div>
-                  <div class="mode-desc">Alta potência para jogos</div>
-                </div>
-
-                <!-- Modo Max-Power -->
-                <div class="thermal-btn" data-mode="max-power">
-                  <span class="badge-special">EXCLUSIVO</span>
-                  <img src="assets/icons/thermal_max_power.svg" class="mode-icon" alt="Max Power">
-                  <div class="mode-name">Max-Power</div>
-                  <div class="mode-desc">Teto EC + Fans a 100%</div>
-                </div>
-              </div>
-            </div>
-
-            <!-- 3. Painel Rápido Edge (Switches) -->
-            <div class="thermal-section-card" style="margin-bottom: 0;">
-              <div class="card-title-row">
-                <h4>
-                  <img src="assets/icons/tools.svg" width="18" height="18" alt="Tools icon">
-                  Painel Rápido Edge (Controles de Hardware)
-                </h4>
-                <span style="font-size: 0.75rem; color: #8b949e;">Interaja com os switches</span>
-              </div>
-
-              <div class="edge-switches-grid">
-                <!-- Modo Conservação -->
-                <div class="switch-card">
-                  <div class="switch-info">
-                    <img src="assets/icons/edge_conservation.svg" class="switch-icon" alt="Conservation">
-                    <div class="switch-text">
-                      <h5>Modo Conservação</h5>
-                      <small>Trava carga em 80%</small>
-                    </div>
-                  </div>
-                  <label class="toggle-control">
-                    <input type="checkbox" id="toggle-conservation" checked>
-                    <span class="toggle-slider"></span>
-                  </label>
-                </div>
-
-                <!-- Rapid Charge -->
-                <div class="switch-card">
-                  <div class="switch-info">
-                    <img src="assets/icons/edge_rapid_charge.svg" class="switch-icon" alt="Rapid Charge">
-                    <div class="switch-text">
-                      <h5>Carga Rápida</h5>
-                      <small>Carga acelerada na tomada</small>
-                    </div>
-                  </div>
-                  <label class="toggle-control">
-                    <input type="checkbox" id="toggle-rapid">
-                    <span class="toggle-slider"></span>
-                  </label>
-                </div>
-
-                <!-- Trava de Touchpad -->
-                <div class="switch-card">
-                  <div class="switch-info">
-                    <img src="assets/icons/edge_touchpad.svg" class="switch-icon" alt="Touchpad">
-                    <div class="switch-text">
-                      <h5>Trava do Touchpad</h5>
-                      <small>Evita toques em jogos</small>
-                    </div>
-                  </div>
-                  <label class="toggle-control">
-                    <input type="checkbox" id="toggle-touchpad">
-                    <span class="toggle-slider"></span>
-                  </label>
-                </div>
-
-                <!-- Tecla Copilot F23 -->
-                <div class="switch-card">
-                  <div class="switch-info">
-                    <img src="assets/icons/copilot_key.svg" class="switch-icon" alt="Copilot">
-                    <div class="switch-text">
-                      <h5>Remapear Copilot</h5>
-                      <small>Transforma F23 em Mute</small>
-                    </div>
-                  </div>
-                  <label class="toggle-control">
-                    <input type="checkbox" id="toggle-copilot" checked>
-                    <span class="toggle-slider"></span>
-                  </label>
-                </div>
-
-                <!-- Modo Viagem -->
-                <div class="switch-card">
-                  <div class="switch-info">
-                    <img src="assets/icons/eco_travel.svg" class="switch-icon" alt="Travel">
-                    <div class="switch-text">
-                      <h5>Modo Viagem (1-Click)</h5>
-                      <small>Eco extremo fora da tomada</small>
-                    </div>
-                  </div>
-                  <label class="toggle-control">
-                    <input type="checkbox" id="toggle-eco">
-                    <span class="toggle-slider"></span>
-                  </label>
-                </div>
-              </div>
-            </div>
-
-            <!-- 4. Pop-up OSD Flutuante (Simulação do Fn + Q) -->
-            <div class="live-osd-overlay" id="sim-osd">
-              <img src="assets/icons/thermal_balanced.svg" id="osd-icon" class="osd-icon" alt="OSD Icon">
-              <div class="osd-text-block">
-                <h4 id="osd-title">Modo Equilibrado</h4>
-                <p id="osd-desc">Ajuste dinâmico inteligente (Balanced)</p>
-              </div>
-              <span class="osd-tag">Fn + Q</span>
-            </div>
-
-          </main>
+          <div class="context-col featured">
+            <div class="context-eyebrow">Linux nativo</div>
+            <h3>DucksVantage v2.5.0</h3>
+            <p>Interface leve em PyQt6 que adapta os controles ao que seu modelo realmente suporta.</p>
+            <ul class="context-list">
+              <li>~30–35 MB de RAM em repouso na bandeja</li>
+              <li>Diagnóstico automático com reparo em 1 clique</li>
+              <li>Regras UDEV instaladas pelo pacote ou na aba Sobre</li>
+              <li>Código aberto (MIT) e zero telemetria</li>
+            </ul>
+          </div>
         </div>
       </div>
+    </section>
 
-    </div>
-  </section>
+    <!-- Features Ledger -->
+    <section class="section section-band" id="recursos">
+      <div class="container">
+        <div class="features-layout">
+          <div class="features-aside">
+            <h2 class="section-heading">O que entrou até a v2.5.0</h2>
+            <p class="section-sub">
+              Em vez de chutar opções fixas, o app lê as capacidades reais da sua máquina no <code>/sys/</code> e esconde o que não existe naquele modelo.
+            </p>
+            <div class="theme-list">
+              <div class="theme-list-title">Interface &amp; usabilidade</div>
+              Modo Básico ou Avançado, temas <strong>Obsidiana</strong>, <strong>Legion Red</strong> e <strong>Esmeralda</strong>, idiomas <strong>PT-BR / EN</strong>, paleta de comandos <code>Ctrl + K</code> e gráfico multi-métrica (CPU, GPU e RAM) com exportação CSV.
+            </div>
+          </div>
 
-  <!-- ====================================================================
-       POR QUE O DUCKSVANTAGE? (COMPARAÇÃO REAL)
-       ==================================================================== -->
-  <section class="problem-solution-section" id="por-que">
-    <div class="container">
-      
-      <div class="section-header">
-        <span class="section-tag">A VERDADE SEM FILTRO</span>
-        <h2 class="section-title">Por que você precisa do DucksVantage?</h2>
-        <p class="section-desc">
-          Quem usa Lenovo Legion, LOQ ou IdeaPad no Linux conhece o dilema: ficar sem controle de ventoinhas e bateria ou sofrer com gambiarras.
-        </p>
+          <div class="ledger">
+            <article class="ledger-row">
+              <div class="ledger-idx">01</div>
+              <div>
+                <h3>Perfis térmicos, <code>max-power</code> e ventoinhas reais</h3>
+                <p>Lê <code>platform_profile_choices</code> e libera o 4º perfil (<code>max-power</code>) quando o kernel expõe suporte via <code>lenovo-wmi-gamezone</code>. Traz presets de 1 clique (<em>Silencioso</em>, <em>Automático</em>, <em>Mais Frio</em>, <em>Turbo Máximo</em>), controle real de RPM no LOQ 15IAX9E (<code>VPC2004 fan_mode</code> + <code>lenovo_wmi_other</code>) e boost contínuo.</p>
+                <code class="ledger-code">/sys/firmware/acpi/platform_profile_choices -&gt; [low-power balanced performance max-power]</code>
+              </div>
+            </article>
+
+            <article class="ledger-row">
+              <div class="ledger-idx">02</div>
+              <div>
+                <h3>Aba Diagnóstico &amp; Reparo (<code>--diagnostic</code>)</h3>
+                <p>Novidade da v2.5.0: checa trava de 20W na GPU NVIDIA, limites RAPL-MMIO, Turbo desligado, dessincronia com <code>power-profiles-daemon</code> no GNOME/KDE, jogos rodando na iGPU, saúde SMART do NVMe (em <code>QThread</code>) e permissões UDEV — com opção de correção guiada em 1 clique.</p>
+              </div>
+            </article>
+
+            <article class="ledger-row">
+              <div class="ledger-idx">03</div>
+              <div>
+                <h3>TDP AMD Ryzen, limites NVIDIA e dGPU em <code>D3cold</code></h3>
+                <p>No Modo Avançado, ajusta TDP AMD Ryzen (WMI PPT / <code>ryzenadj</code>), limites de potência/clock NVIDIA e PL1/PL2 Intel RAPL. Antes de consultar o NVML, verifica PCI Runtime PM: se a GPU estiver dormindo em <code>D3cold</code>, não acorda a placa e preserva bateria.</p>
+              </div>
+            </article>
+
+            <article class="ledger-row">
+              <div class="ledger-idx">04</div>
+              <div>
+                <h3>Bateria ThinkPad, dual-bateria e Modo Viagem</h3>
+                <p>Além da trava de ~80% em IdeaPad/LOQ/Legion, agora suporta limiares de carga <strong>ThinkPad</strong> (<code>thinkpad_acpi</code>) e soma automática de dual-bateria (<code>BAT0</code> + <code>BAT1</code>). O Modo Viagem combina economia de bateria, <code>D3cold</code>, corte de Turbo, PL1 em 15W e luz do teclado apagada.</p>
+              </div>
+            </article>
+
+            <article class="ledger-row">
+              <div class="ledger-idx">05</div>
+              <div>
+                <h3>Automação e regras por aplicativo</h3>
+                <p>Detecta jogos em Steam/Proton, Heroic, Lutris e Gamescope, reaplica o estado após suspensão (<code>PrepareForSleep</code>), ativa <strong>Eco-Mode por bateria baixa</strong> e <strong>horário silencioso noturno</strong>. Regras por app controlam perfil, Hz da tela, touchpad, Wi-Fi e scripts pré/pós-execução.</p>
+              </div>
+            </article>
+
+            <article class="ledger-row">
+              <div class="ledger-idx">06</div>
+              <div>
+                <h3>OSD de <code>Fn + Q</code>, tecla Copilot (<code>F23</code>) e RGB reativo</h3>
+                <p>O aviso translúcido de <code>Fn + Q</code> usa <code>WindowDoesNotAcceptFocus</code> para não minimizar jogos em tela cheia no Wayland ou X11. Permite remapear a tecla Copilot (<code>F23</code>) para mudo PipeWire, Modo Viagem ou comando próprio, e sincronizar RGB 4-zonas com perfil térmico ou bateria.</p>
+              </div>
+            </article>
+
+            <article class="ledger-row">
+              <div class="ledger-idx">07</div>
+              <div>
+                <h3>Ecossistema desktop: Plasma 6, D-Bus, Waybar e KRunner</h3>
+                <p>Inclui widget nativo para KDE Plasma 6 (<code>plasmoid/</code>), serviço D-Bus (<code>org.ducksvantage.Control</code>), módulo JSON para Waybar (<code>--waybar</code>) e saída estruturada (<code>--status --json</code>) para Hyprland, Sway e i3.</p>
+              </div>
+            </article>
+
+            <article class="ledger-row">
+              <div class="ledger-idx">08</div>
+              <div>
+                <h3>Permissões UDEV e segurança endurecida</h3>
+                <p>Pacotes nativos instalam <code>/etc/udev/rules.d/99-ducksvantage.rules</code> (incluindo regras <code>uaccess</code> para dispositivos RGB <code>hidraw</code>). A elevação sob demanda via <code>pkexec</code> usa <code>shlex.quote</code> e validação estrita de prefixos <code>/sys/</code> e <code>/dev/</code>.</p>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <!-- Battery Health Estimator -->
+        <div class="calc-box">
+          <div class="calc-head">
+            <div>
+              <h3>Estimativa de desgaste da bateria (80% vs. 100%)</h3>
+              <p>Modelo ilustrativo comparando manter o notebook direto na tomada em 100% ou travado em ~80% no Modo Conservação.</p>
+            </div>
+            <span class="calc-spec">Referência: 80 Wh de fábrica</span>
+          </div>
+
+          <div class="calc-control">
+            <div class="calc-label-row">
+              <label for="calc-months-slider">Tempo de uso conectado na tomada:</label>
+              <strong id="calc-months-val">18 meses</strong>
+            </div>
+            <input type="range" id="calc-months-slider" class="calc-range" min="1" max="36" value="18" />
+          </div>
+
+          <div class="calc-cols">
+            <div class="calc-col bad">
+              <div class="calc-col-title">Sem limite (carga contínua em 100%)</div>
+              <div class="calc-pct" id="calc-bad-pct">79%</div>
+              <div class="calc-bar"><div class="calc-bar-fill" id="calc-bad-bar" style="width: 79%;"></div></div>
+              <p>Capacidade estimada em <strong id="calc-bad-wh">63.2 Wh</strong>. Tensão alta constante e calor aceleram a perda de capacidade química com o tempo.</p>
+            </div>
+
+            <div class="calc-col good">
+              <div class="calc-col-title">Com Modo Conservação (~80%)</div>
+              <div class="calc-pct" id="calc-win-pct">93%</div>
+              <div class="calc-bar"><div class="calc-bar-fill" id="calc-win-bar" style="width: 93%;"></div></div>
+              <p>Capacidade estimada em <strong id="calc-win-wh">74.4 Wh</strong>. Menor estresse nas células quando o notebook passa a maior parte do dia na fonte.</p>
+            </div>
+          </div>
+        </div>
       </div>
+    </section>
 
-      <div class="comparison-cards-grid">
-        <!-- Card 1: Lenovo Vantage no Windows -->
-        <div class="comp-card">
-          <span class="comp-badge badge-bad">O PESADELO NO WINDOWS</span>
-          <h3>Lenovo Vantage Oficial</h3>
-          <p>Feito para empurrar assinaturas, anúncios de antivírus e telemetria pesada.</p>
-          <ul class="comp-list">
-            <li class="comp-item"><span class="icon-bad">✕</span> Consome 700MB a 1.2 GB de RAM</li>
-            <li class="comp-item"><span class="icon-bad">✕</span> 6 daemons rodando em background</li>
-            <li class="comp-item"><span class="icon-bad">✕</span> Banners de propaganda e garantia</li>
-            <li class="comp-item"><span class="icon-bad">✕</span> Incompatível com distribuições Linux</li>
+    <!-- Compatibility & Comparison -->
+    <section class="section" id="compatibilidade">
+      <div class="container">
+        <h2 class="section-heading">Compatibilidade Lenovo</h2>
+        <p class="section-sub">Os recursos exibidos dependem do que o firmware e o kernel da sua máquina expõem. Se o seu modelo tiver algum nó diferente, abra uma issue com o relatório de hardware.</p>
+
+        <div class="hw-grid">
+          <div class="hw-item">
+            <h3>Lenovo Legion</h3>
+            <p>Legion 5, 5 Pro, 7, 7 Pro, Slim 5/7 (Gen 6 a 9)</p>
+          </div>
+          <div class="hw-item">
+            <h3>Lenovo LOQ</h3>
+            <p>LOQ 15/16 (Intel e AMD), incluindo controle de fan no 15IAX9E</p>
+          </div>
+          <div class="hw-item">
+            <h3>ThinkPad</h3>
+            <p>Limiares <code>thinkpad_acpi</code> e leitura combinada <code>BAT0</code>+<code>BAT1</code></p>
+          </div>
+          <div class="hw-item">
+            <h3>IdeaPad Gaming</h3>
+            <p>IdeaPad Gaming 3 e 3i (Intel e AMD com GTX/RTX)</p>
+          </div>
+          <div class="hw-item">
+            <h3>IdeaPad &amp; Yoga</h3>
+            <p>IdeaPad 3/5/Slim, Yoga Slim e ThinkBook (<code>ideapad_acpi</code>)</p>
+          </div>
+        </div>
+
+        <div class="table-scroll" id="comparativo">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th>Recurso</th>
+                <th>Lenovo Vantage (Windows)</th>
+                <th>Scripts avulsos (Linux)</th>
+                <th class="col-dv">DucksVantage v2.5.0</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>RAM em repouso</td>
+                <td>700 MB – 1,2 GB</td>
+                <td>~10 MB (sem interface)</td>
+                <td class="col-dv">~30–35 MB (GUI + bandeja)</td>
+              </tr>
+              <tr>
+                <td>Perfil <code>max-power</code> e ventoinhas</td>
+                <td>Sim (Legion)</td>
+                <td>Manual por modelo</td>
+                <td class="col-dv">Auto-detectado + RPM/PWM</td>
+              </tr>
+              <tr>
+                <td>Diagnóstico de trava 20W / RAPL</td>
+                <td>Básico</td>
+                <td>Manual</td>
+                <td class="col-dv">Aba Diagnóstico + <code>--diagnostic</code></td>
+              </tr>
+              <tr>
+                <td>OSD de <code>Fn + Q</code> sem roubar foco</td>
+                <td>Sim (pesado)</td>
+                <td>Não possui</td>
+                <td class="col-dv">Sim (Wayland e X11)</td>
+              </tr>
+              <tr>
+                <td>Bateria 80% / ThinkPad dual</td>
+                <td>Sim</td>
+                <td>Via <code>tee</code> no terminal</td>
+                <td class="col-dv">Sim (GUI, CLI e automação)</td>
+              </tr>
+              <tr>
+                <td>Regras por app, Waybar e Plasma 6</td>
+                <td>Restrito</td>
+                <td>Não possui</td>
+                <td class="col-dv">Sim (<code>--waybar</code>, D-Bus, plasmoid)</td>
+              </tr>
+              <tr>
+                <td>Telemetria e licença</td>
+                <td>Proprietário com telemetria</td>
+                <td>Variado</td>
+                <td class="col-dv">MIT · 100% offline</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- CLI & Waybar Showcase -->
+    <section class="section section-band" id="terminal">
+      <div class="container cli-layout">
+        <div>
+          <h2 class="section-heading">CLI, JSON e Waybar</h2>
+          <p class="section-sub">
+            Para quem usa Hyprland, Sway, i3 ou prefere atalhos de teclado sem abrir a janela principal.
+          </p>
+          <ul class="cli-list">
+            <li><code>--status</code> / <code>--status --json</code>: resumo completo de hardware e sensores</li>
+            <li><code>--waybar</code>: payload JSON pronto para módulo <code>custom/ducksvantage</code></li>
+            <li><code>--diagnostic</code>: checagem de travas NVIDIA 20W, RAPL, iGPU e UDEV</li>
+            <li><code>--profile</code>, <code>--cycle-profile</code>, <code>--cycle-hz</code> e <code>--eco on|off|toggle</code></li>
+            <li><code>--conservation on|off</code>, <code>--apply-preset</code>, <code>--list-presets</code> e <code>--autostart</code></li>
           </ul>
         </div>
 
-        <!-- Card 2: Scripts Soltos no Terminal -->
-        <div class="comp-card">
-          <span class="comp-badge badge-mid">A GAMBIARRA TRADICIONAL</span>
-          <h3>Scripts Soltos no GitHub</h3>
-          <p>Comandos bash avulsos que exigem senha sudo toda hora e quebram no primeiro update.</p>
-          <ul class="comp-list">
-            <li class="comp-item"><span class="icon-bad">✕</span> Sem interface gráfica nem medidores</li>
-            <li class="comp-item"><span class="icon-bad">✕</span> Sem feedback visual do Fn + Q (OSD)</li>
-            <li class="comp-item"><span class="icon-bad">✕</span> Pede senha root a cada troca de modo</li>
-            <li class="comp-item"><span class="icon-bad">✕</span> Não detecta estado de repouso da GPU</li>
-          </ul>
-        </div>
-
-        <!-- Card 3: DucksVantage (O Vencedor) -->
-        <div class="comp-card highlight">
-          <span class="comp-badge badge-winner">A SOLUÇÃO DEFINITIVA</span>
-          <h3>DucksVantage v2.5</h3>
-          <p>Engenharia reversa limpa em Python + PyQt6 conversando direto com o kernel Linux.</p>
-          <ul class="comp-list">
-            <li class="comp-item"><span class="icon-good">✔</span> Apenas ~35 MB de consumo de memória</li>
-            <li class="comp-item"><span class="icon-good">✔</span> OSD flutuante translúcido para Fn + Q</li>
-            <li class="comp-item"><span class="icon-good">✔</span> Suporte nativo ao 4º perfil: <b>Max-Power</b></li>
-            <li class="comp-item"><span class="icon-good">✔</span> Regras UDEV automáticas (Zero Sudo)</li>
-            <li class="comp-item"><span class="icon-good">✔</span> 100% Código Aberto e Zero Telemetria</li>
-          </ul>
+        <div class="terminal-card">
+          <div class="terminal-bar">
+            <div class="tab-strip" role="tablist" aria-label="Exemplos de comandos CLI">
+              <button class="term-tab active" type="button" role="tab" aria-selected="true" data-cmd="status">--status</button>
+              <button class="term-tab" type="button" role="tab" aria-selected="false" data-cmd="waybar">--waybar</button>
+              <button class="term-tab" type="button" role="tab" aria-selected="false" data-cmd="diagnostic">--diagnostic</button>
+              <button class="term-tab" type="button" role="tab" aria-selected="false" data-cmd="profile">--profile</button>
+              <button class="term-tab" type="button" role="tab" aria-selected="false" data-cmd="conservation">--conservation</button>
+            </div>
+          </div>
+          <pre class="terminal-screen" id="terminal-screen"><span class="t-dim">$ ducksvantage --status</span>
+<span class="t-blue">DucksVantage v2.5.0</span> — Diagnóstico de Hardware &amp; ACPI
+Hardware:      Lenovo Legion / LOQ
+Drivers:       ideapad_acpi + lenovo-wmi-gamezone
+Perfis:        quiet, balanced, performance, <span class="t-amber">max-power</span>
+Perfil ativo:  <span class="t-amber">max-power</span>
+CPU:           58°C · 5.10 GHz
+GPU:           62°C · 115 W (ativa)
+Conservação:   <span class="t-green">ON (~80%)</span>
+Regras UDEV:   <span class="t-green">OK</span> (/etc/udev/rules.d/99-ducksvantage.rules)
+OSD Fn+Q:      Wayland / X11 ativo</pre>
         </div>
       </div>
+    </section>
 
-    </div>
-  </section>
-
-  <!-- ====================================================================
-       BENTO GRID DE FEATURES PODEROSAS
-       ==================================================================== -->
-  <section class="features-section" id="recursos">
-    <div class="container">
-      
-      <div class="section-header">
-        <span class="section-tag">ENGENHARIA DE PONTA</span>
-        <h2 class="section-title">Construído para Entusiastas de Linux</h2>
-        <p class="section-desc">
-          Sem invencionice. Cada linha de código do DucksVantage foi pensada para extrair o máximo do hardware com a menor pegada de recursos possível.
+    <!-- Installation -->
+    <section class="section" id="instalacao">
+      <div class="container">
+        <h2 class="section-heading">Instalação (v2.5.0)</h2>
+        <p class="section-sub">
+          Baixe os pacotes prontos (com <code>SHA256SUMS.txt</code>) na página de <a href="https://github.com/Patopatetico2-lab/DucksVantage/releases/latest" target="_blank" rel="noopener">Releases no GitHub</a> ou rode o <code>install.sh</code> direto do repositório.
         </p>
-      </div>
 
-      <div class="bento-grid">
-        <!-- Feature 1: Max-Power (Span 2) -->
-        <div class="bento-item col-span-2">
-          <div class="bento-icon-wrapper purple">
-            <img src="assets/icons/thermal_max_power.svg" alt="Max Power">
+        <div class="install-box">
+          <div class="terminal-bar">
+            <div class="tab-strip" role="tablist" aria-label="Opções de instalação">
+              <button class="install-tab active" type="button" role="tab" aria-selected="true" data-install="inst-arch">Arch / CachyOS</button>
+              <button class="install-tab" type="button" role="tab" aria-selected="false" data-install="inst-deb">Ubuntu / Debian</button>
+              <button class="install-tab" type="button" role="tab" aria-selected="false" data-install="inst-rpm">Fedora / RPM</button>
+              <button class="install-tab" type="button" role="tab" aria-selected="false" data-install="inst-appimage">AppImage</button>
+              <button class="install-tab" type="button" role="tab" aria-selected="false" data-install="inst-git">Git / Source</button>
+            </div>
+            <button class="copy-btn" id="copyInstallBtn" type="button" data-copy-label="Copiar" data-copied-label="Copiado">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span>Copiar</span>
+            </button>
           </div>
-          <h3>Destravamento do Perfil Oculto "Max-Power"</h3>
-          <p>
-            No Windows, o Vantage libera um quarto nível de rotação de ventoinhas e watts de EC no Legion Zone. No Linux, a maioria das ferramentas ignora isso. O DucksVantage detecta automaticamente o suporte no driver <code>lenovo-wmi-gamezone</code> e no CachyOS / Linux 6.12+, inserindo o modo Max-Power na rotação direta do <code>Fn + Q</code>.
-          </p>
-          <div class="bento-mini-demo">
-            <code>/sys/firmware/acpi/platform_profile_choices -&gt; [low-power balanced performance max-power]</code>
+
+          <div class="install-panel active" id="inst-arch">
+<pre class="install-cmd" data-raw="sudo pacman -U ./ducksvantage-2.5.0-1-any.pkg.tar.zst"><span class="p">$ </span>curl -LO https://github.com/Patopatetico2-lab/DucksVantage/releases/download/v2.5.0/ducksvantage-2.5.0-1-any.pkg.tar.zst
+<span class="p">$ </span>sudo pacman -U ./ducksvantage-2.5.0-1-any.pkg.tar.zst
+
+<span class="c"># Ou via install.sh / makepkg:</span>
+<span class="p">$ </span>sudo pacman -S python-pyqt6 python-psutil python-pynvml &amp;&amp; sudo ./install.sh</pre>
+          </div>
+
+          <div class="install-panel" id="inst-deb">
+<pre class="install-cmd" data-raw="sudo apt install ./ducksvantage_2.5.0_all.deb"><span class="p">$ </span>curl -LO https://github.com/Patopatetico2-lab/DucksVantage/releases/download/v2.5.0/ducksvantage_2.5.0_all.deb
+<span class="p">$ </span>sudo apt install ./ducksvantage_2.5.0_all.deb
+
+<span class="c"># Ou pelo código-fonte:</span>
+<span class="p">$ </span>sudo apt install python3-pyqt6 python3-psutil python3-pynvml policykit-1 &amp;&amp; sudo ./install.sh</pre>
+          </div>
+
+          <div class="install-panel" id="inst-rpm">
+<pre class="install-cmd" data-raw="sudo dnf install ./ducksvantage-2.5.0-1.noarch.rpm"><span class="p">$ </span>curl -LO https://github.com/Patopatetico2-lab/DucksVantage/releases/download/v2.5.0/ducksvantage-2.5.0-1.noarch.rpm
+<span class="p">$ </span>sudo dnf install ./ducksvantage-2.5.0-1.noarch.rpm
+
+<span class="c"># Ou pelo código-fonte:</span>
+<span class="p">$ </span>sudo dnf install python3-pyqt6 python3-psutil python3-pynvml polkit &amp;&amp; sudo ./install.sh</pre>
+          </div>
+
+          <div class="install-panel" id="inst-appimage">
+<pre class="install-cmd" data-raw="chmod +x DucksVantage-2.5.0-x86_64.AppImage && ./DucksVantage-2.5.0-x86_64.AppImage"><span class="p">$ </span>curl -LO https://github.com/Patopatetico2-lab/DucksVantage/releases/download/v2.5.0/DucksVantage-2.5.0-x86_64.AppImage
+<span class="p">$ </span>chmod +x DucksVantage-2.5.0-x86_64.AppImage
+<span class="p">$ </span>./DucksVantage-2.5.0-x86_64.AppImage
+
+<span class="c"># No 1º uso, clique em "Configurar Acesso Sem Senha" na aba Sobre.</span></pre>
+          </div>
+
+          <div class="install-panel" id="inst-git">
+<pre class="install-cmd" data-raw="git clone https://github.com/Patopatetico2-lab/DucksVantage.git && cd DucksVantage && pip install -r requirements.txt && python3 main.py --install-udev && python3 main.py"><span class="p">$ </span>git clone https://github.com/Patopatetico2-lab/DucksVantage.git
+<span class="p">$ </span>cd DucksVantage
+<span class="p">$ </span>pip install -r requirements.txt
+<span class="p">$ </span>python3 main.py --install-udev
+<span class="p">$ </span>python3 main.py</pre>
           </div>
         </div>
 
-        <!-- Feature 2: OSD sem Roubar Foco -->
-        <div class="bento-item">
-          <div class="bento-icon-wrapper">
-            <img src="assets/icons/game_controller.svg" alt="Gaming OSD">
-          </div>
-          <h3>Pop-up OSD sem Roubar Foco</h3>
+        <div class="install-notes">
           <p>
-            Construído com flags especiais de janela Qt (<code>WindowDoesNotAcceptFocus</code>). Ao apertar <code>Fn + Q</code> no meio de uma partida de CS2, Dota 2 ou Cyberpunk, o pop-up aparece e desvanece sem minimizar o jogo e sem roubar o mouse.
+            <strong>Permissões sem senha:</strong> os pacotes <code>.deb</code>, <code>.rpm</code> e <code>.pkg.tar.zst</code> já registram <code>/etc/udev/rules.d/99-ducksvantage.rules</code>. Ao usar o <code>.AppImage</code>, clique em <em>Configurar Acesso Sem Senha</em> na aba <strong>Sobre</strong> na primeira execução.
           </p>
-        </div>
-
-        <!-- Feature 3: Game Auto-Switching -->
-        <div class="bento-item">
-          <div class="bento-icon-wrapper red">
-            <img src="assets/icons/turbo.svg" alt="Auto switch">
-          </div>
-          <h3>Auto-Switching por Jogo</h3>
           <p>
-            Monitora processos ativos do <b>Steam Proton</b>, <b>Heroic Games Launcher</b>, <b>Lutris</b> e <b>Gamescope</b>. Abriu o jogo: ativa Max-Power e governor <code>performance</code>. Fechou o jogo: devolve para <code>balanced</code> ou <code>low-power</code>.
-          </p>
-        </div>
-
-        <!-- Feature 4: Battery Historian -->
-        <div class="bento-item">
-          <div class="bento-icon-wrapper green">
-            <img src="assets/icons/chart_health.svg" alt="Battery Chart">
-          </div>
-          <h3>Battery Health Historian</h3>
-          <p>
-            Não fique no escuro quanto à saúde das células. O DucksVantage grava snapshots da capacidade máxima real (<code>energy_full</code>) comparada à capacidade de projeto de fábrica (<code>energy_full_design</code> em Wh) e plota gráficos de degradação.
-          </p>
-        </div>
-
-        <!-- Feature 5: Remapeador da Tecla Copilot -->
-        <div class="bento-item">
-          <div class="bento-icon-wrapper">
-            <img src="assets/icons/copilot_key.svg" alt="Copilot key">
-          </div>
-          <h3>Aproveitamento da Tecla Copilot (F23)</h3>
-          <p>
-            A Lenovo colocou uma tecla Copilot inútil no seu teclado? O DucksVantage intercepta o sinal de hardware <code>F23</code> e permite que você a transforme em: Mudo do Microfone no PipeWire, Gatilho do Modo Viagem ou Atalho para Max-Power.
-          </p>
-        </div>
-
-        <!-- Feature 6: Eco-Travel Mode (Span 2) -->
-        <div class="bento-item col-span-2">
-          <div class="bento-icon-wrapper green">
-            <img src="assets/icons/eco_travel.svg" alt="Eco travel">
-          </div>
-          <h3>Modo Viagem em 1 Clique (Até +4 Horas de Bateria)</h3>
-          <p>
-            Vai desconectar da tomada e precisa que a bateria dure a viagem toda? O botão Modo Viagem aciona em sequência: trava a carga em 80%, força suspensão <code>D3cold</code> na GPU NVIDIA, corta o Turbo Boost da CPU, define o governor para <code>powersave</code>, limita TDP PL1 para 15W e apaga o LED do teclado.
-          </p>
-          <div class="bento-mini-demo">
-            <code>GPU NVIDIA -&gt; D3cold | CPU Turbo -&gt; Disabled | RAPL PL1 -&gt; 15W | Backlight -&gt; OFF</code>
-          </div>
-        </div>
-
-        <!-- Feature 7: Zero Sudo -->
-        <div class="bento-item">
-          <div class="bento-icon-wrapper">
-            <img src="assets/icons/shield.svg" alt="Security Shield">
-          </div>
-          <h3>Zero Sudo / UDEV Automatizado</h3>
-          <p>
-            Chega de digitar sua senha de administrador para trocar o modo da ventoinha. Nosso instalador configura regras seguras em <code>/etc/udev/rules.d/99-ducksvantage.rules</code> concedendo permissão de escrita ao seu usuário nos caminhos ACPI.
+            <strong>Verificação de integridade:</strong> toda release publica <code>SHA256SUMS.txt</code> junto dos binários para conferência via <code>sha256sum -c SHA256SUMS.txt</code>.
           </p>
         </div>
+
+        <div class="changelog-list">
+          <div class="changelog-item">
+            <div class="changelog-ver">v2.5.0 <span>dez 2026</span></div>
+            <p>Aba <strong>Diagnóstico &amp; Reparo</strong> (<code>--diagnostic</code>), suporte a <strong>ThinkPad</strong> e dual-bateria (<code>BAT0</code>+<code>BAT1</code>), TDP <strong>AMD Ryzen</strong>, limites <strong>NVIDIA</strong>, RGB reativo, reaplicação pós-suspensão (<code>PrepareForSleep</code>), Eco-Mode por bateria baixa, horário silencioso, regras por app, temas (Obsidiana, Legion Red, Esmeralda), PT-BR/EN, <code>Ctrl+K</code>, gráfico multi-métrica/CSV, <code>--waybar</code>, <code>--status --json</code> e hardening de <code>pkexec</code>/<code>uaccess</code>.</p>
+          </div>
+          <div class="changelog-item">
+            <div class="changelog-ver">v2.4.0 <span>nov 2026</span></div>
+            <p>Boost contínuo de ventoinhas, ajustes gerais de layout em telas menores (<code>960×640</code>) e opção de restauração de fábrica (<code>--reset-defaults</code>).</p>
+          </div>
+          <div class="changelog-item">
+            <div class="changelog-ver">v2.3.1 <span>nov 2026</span></div>
+            <p>Controle real de ventoinhas no Lenovo LOQ 15IAX9E (<code>VPC2004 fan_mode</code> + RPM via <code>lenovo_wmi_other</code>).</p>
+          </div>
+        </div>
+        <a class="changelog-link" href="https://github.com/Patopatetico2-lab/DucksVantage/releases" target="_blank" rel="noopener">Ver todas as releases no GitHub</a>
       </div>
+    </section>
 
-      <!-- Calculadora de Degradação da Bateria -->
-      <div class="battery-calc-card">
-        <div class="calc-header">
-          <div>
-            <span class="section-tag" style="margin-bottom: 4px;">CALCULADORA DE AUTONOMIA</span>
-            <h3 style="font-size: 1.5rem; font-weight: 800;">Simulador de Saúde da Bateria (Wh &amp; Ciclos)</h3>
-            <p style="font-size: 0.92rem; color: #94a3b8;">Arraste a barra para comparar a degradação química com e sem o Modo de Conservação de 80% do DucksVantage.</p>
-          </div>
-          <div style="font-size: 0.85rem; background: rgba(0, 210, 255, 0.1); border: 1px solid rgba(0, 210, 255, 0.25); padding: 6px 14px; border-radius: 20px; color: #00d2ff;">
-            Bateria de Fábrica: <b>80 Wh</b>
-          </div>
+    <!-- FAQ -->
+    <section class="section section-band" id="faq">
+      <div class="container faq-layout">
+        <div>
+          <h2 class="section-heading">Perguntas frequentes</h2>
+          <p class="section-sub">Seu notebook Lenovo tem algum comportamento diferente? Abra uma <a href="https://github.com/Patopatetico2-lab/DucksVantage/issues" target="_blank" rel="noopener">issue de suporte de hardware</a> com a saída de <code>ducksvantage --status</code>.</p>
         </div>
 
-        <div class="calc-slider-box">
-          <div class="slider-label-row">
-            <span>Tempo de Uso do Notebook:</span>
-            <span id="calc-months-val" style="color: #00d2ff; font-weight: 800; font-size: 1.1rem;">18 meses</span>
-          </div>
-          <input type="range" id="calc-months-slider" class="calc-range-input" min="1" max="36" value="18">
-        </div>
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>Funciona no Wayland (KDE Plasma, GNOME, Hyprland)?</summary>
+            <p>Sim. A interface e o pop-up OSD de <code>Fn + Q</code> foram feitos para Wayland e X11 usando flags Qt que não roubam foco (<code>WindowDoesNotAcceptFocus</code>) nem minimizam jogos em tela cheia. No Hyprland/Sway há também suporte nativo via <code>--waybar</code> e D-Bus.</p>
+          </details>
 
-        <div class="calc-results-grid">
-          <!-- Sem DucksVantage (100% Carga Direta) -->
-          <div class="calc-result-box bad">
-            <div class="calc-result-title" style="color: #f87171;">✕ Sem DucksVantage (Carga a 100% Contínua)</div>
-            <div class="calc-pct-big" id="calc-bad-pct" style="color: #f87171;">72%</div>
-            <div class="calc-progress-bar">
-              <div id="calc-bad-bar" class="calc-bar-fill" style="width: 72%; background: linear-gradient(90deg, #ef4444, #f87171);"></div>
-            </div>
-            <p style="font-size: 0.85rem; color: #cbd5e1; line-height: 1.5;">
-              Tensão alta constante (4.25V/célula) acelera a degradação dos íons de lítio. Capacidade reduzida para <b id="calc-bad-wh">57.6 Wh</b>. Autonomia cai quase pela metade.
-            </p>
-          </div>
+          <details class="faq-item">
+            <summary>Preciso rodar o app como sudo?</summary>
+            <p>Não. Os pacotes nativos e o <code>install.sh</code> aplicam <code>/etc/udev/rules.d/99-ducksvantage.rules</code> para liberar escrita apenas nos caminhos sysfs necessários. No AppImage, basta clicar em <em>Configurar Acesso Sem Senha</em> na aba Sobre uma única vez.</p>
+          </details>
 
-          <!-- Com DucksVantage (80% Conservação) -->
-          <div class="calc-result-box win">
-            <div class="calc-result-title" style="color: #4ade80;">✔ Com DucksVantage (Modo Conservação 80%)</div>
-            <div class="calc-pct-big" id="calc-win-pct" style="color: #4ade80;">93%</div>
-            <div class="calc-progress-bar">
-              <div id="calc-win-bar" class="calc-bar-fill" style="width: 93%; background: linear-gradient(90deg, #22c55e, #4ade80);"></div>
-            </div>
-            <p style="font-size: 0.85rem; color: #cbd5e1; line-height: 1.5;">
-              Células protegidas na faixa ótima de 3.9V. O notebook opera direto na fonte. Capacidade preservada em <b id="calc-win-wh">74.4 Wh</b> mesmo após anos de tomada.
-            </p>
-          </div>
-        </div>
-      </div>
+          <details class="faq-item">
+            <summary>Tem suporte a ThinkPad além de Legion/LOQ?</summary>
+            <p>Sim, desde a v2.5.0 o DucksVantage suporta limiares de carga via <code>thinkpad_acpi</code> e leitura agregada de dual-bateria (<code>BAT0</code> + <code>BAT1</code>).</p>
+          </details>
 
-    </div>
-  </section>
+          <details class="faq-item">
+            <summary>Existe risco de danificar o hardware ou a bateria?</summary>
+            <p>O app não faz escrita direta arriscada em memória nem overclock fora das interfaces do kernel. Ele conversa apenas com caminhos oficiais expostos pelo Linux (<code>ideapad_acpi</code>, <code>thinkpad_acpi</code>, <code>lenovo-wmi-gamezone</code>, <code>platform_profile</code>, RAPL e NVML).</p>
+          </details>
 
-  <!-- ====================================================================
-       TABELA COMPARATIVA DETALHADA
-       ==================================================================== -->
-  <section class="comparison-table-section" id="comparativo">
-    <div class="container">
-      
-      <div class="section-header">
-        <span class="section-tag">COMPARAÇÃO DIRETA</span>
-        <h2 class="section-title">DucksVantage vs O Resto do Mundo</h2>
-        <p class="section-desc">
-          Compare lado a lado os recursos oferecidos e veja a diferença na prática.
-        </p>
-      </div>
-
-      <div class="table-wrapper">
-        <table class="modern-table">
-          <thead>
-            <tr>
-              <th>Recurso / Capacidade</th>
-              <th>Lenovo Vantage (Windows)</th>
-              <th>Scripts Avulsos (Linux)</th>
-              <th class="th-highlight">DUCKSVANTAGE (Linux)</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><strong>Consumo de Memória RAM</strong></td>
-              <td>700 MB – 1.2 GB</td>
-              <td>~10 MB (Sem GUI)</td>
-              <td class="td-highlight">~35 MB (Com GUI e Gauges)</td>
-            </tr>
-            <tr>
-              <td><strong>Suporte ao Perfil "Max-Power"</strong></td>
-              <td>Sim (Apenas Legion)</td>
-              <td>Raro / Incompleto</td>
-              <td class="td-highlight">Sim, Nativo (Auto-detectado)</td>
-            </tr>
-            <tr>
-              <td><strong>Pop-up OSD no Fn + Q</strong></td>
-              <td>Sim (Pesado)</td>
-              <td>Não possui</td>
-              <td class="td-highlight">Sim (Leve, Wayland &amp; X11)</td>
-            </tr>
-            <tr>
-              <td><strong>Limite de Carga em 80% (Conservação)</strong></td>
-              <td>Sim</td>
-              <td>Apenas via terminal</td>
-              <td class="td-highlight">Sim (1-Click na GUI ou CLI)</td>
-            </tr>
-            <tr>
-              <td><strong>Troca Automática por Jogo (Steam)</strong></td>
-              <td>Apenas com Legion Arena</td>
-              <td>Não possui</td>
-              <td class="td-highlight">Sim (Steam, Heroic, Lutris)</td>
-            </tr>
-            <tr>
-              <td><strong>Detecção NVIDIA D3cold (Runtime PM)</strong></td>
-              <td>Proprietário</td>
-              <td>Acorda a GPU à toa</td>
-              <td class="td-highlight">Verifica antes de consultar</td>
-            </tr>
-            <tr>
-              <td><strong>Remapeador Tecla Copilot (F23)</strong></td>
-              <td>Bloqueado para MS Copilot</td>
-              <td>Não possui</td>
-              <td class="td-highlight">Sim (Ações customizadas)</td>
-            </tr>
-            <tr>
-              <td><strong>Telemetria / Coleta de Dados</strong></td>
-              <td>Intensa (Google Analytics, MS)</td>
-              <td>Zero</td>
-              <td class="td-highlight">Zero Absoluto (100% Offline)</td>
-            </tr>
-            <tr>
-              <td><strong>Licença de Software</strong></td>
-              <td>Proprietária / Fechada</td>
-              <td>Variada</td>
-              <td class="td-highlight">Open Source (MIT)</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-    </div>
-  </section>
-
-  <!-- ====================================================================
-       HARDWARE COMPATIBILITY MATRIX
-       ==================================================================== -->
-  <section class="hardware-section" id="compatibilidade">
-    <div class="container">
-      
-      <div class="section-header">
-        <span class="section-tag">COMPATIBILIDADE TESTADA</span>
-        <h2 class="section-title">Projetado para Toda a Família Lenovo</h2>
-        <p class="section-desc">
-          Do laptop gamer mais parrudo ao ultrabook ultrafino de trabalho.
-        </p>
-      </div>
-
-      <div class="hardware-chips-grid">
-        <div class="hw-card">
-          <div class="hw-card-icon">
-            <img src="assets/icons/laptop.svg" width="32" height="32" alt="Legion">
-          </div>
-          <h4>Lenovo Legion</h4>
-          <p>Legion 5, 5 Pro, 7, 7 Pro, Slim 5/7 (Gen 6, 7, 8 e 9)</p>
-        </div>
-
-        <div class="hw-card">
-          <div class="hw-card-icon">
-            <img src="assets/icons/laptop.svg" width="32" height="32" alt="LOQ">
-          </div>
-          <h4>Lenovo LOQ</h4>
-          <p>LOQ 15, LOQ 16 (Plataformas Intel 13ª/14ª Gen &amp; AMD Ryzen 7000/8000)</p>
-        </div>
-
-        <div class="hw-card">
-          <div class="hw-card-icon">
-            <img src="assets/icons/laptop.svg" width="32" height="32" alt="IdeaPad Gaming">
-          </div>
-          <h4>IdeaPad Gaming</h4>
-          <p>IdeaPad Gaming 3 e 3i (Gerações Intel e AMD com NVIDIA GTX/RTX)</p>
-        </div>
-
-        <div class="hw-card">
-          <div class="hw-card-icon">
-            <img src="assets/icons/laptop.svg" width="32" height="32" alt="Yoga & IdeaPad">
-          </div>
-          <h4>IdeaPad &amp; Yoga</h4>
-          <p>IdeaPad 3/5/Slim, Yoga Slim e ThinkBook (Drivers ideapad_acpi)</p>
+          <details class="faq-item">
+            <summary>Como funciona a trava de carga em ~80%?</summary>
+            <p>O Modo Conservação ativa o limite no controlador embarcado (EC) do notebook para parar de carregar as células perto de 75–80% enquanto ligado na tomada, reduzindo o desgaste por tensão alta contínua.</p>
+          </details>
         </div>
       </div>
+    </section>
+  </main>
 
-    </div>
-  </section>
-
-  <!-- ====================================================================
-       CLI TERMINAL SHOWCASE (POWER USERS)
-       ==================================================================== -->
-  <section class="cli-section" id="terminal">
-    <div class="container">
-      
-      <div class="cli-container">
-        <div class="cli-info">
-          <span class="section-tag">FEITO PARA O TERMINAL</span>
-          <h3>Perfeito para Usuários de Hyprland, Sway e i3</h3>
-          <p>
-            Não quer abrir a interface gráfica toda hora? O DucksVantage conta com uma interface de linha de comando completa para scripts, atalhos do teclado e barras como Waybar e Polybar.
-          </p>
-
-          <ul class="cli-feature-bullets">
-            <li>
-              <span class="t-cyan">✔</span> Diagnóstico completo de sensores com <code>--status</code>
-            </li>
-            <li>
-              <span class="t-cyan">✔</span> Mudança instantânea de perfis: <code>--profile max-power</code>
-            </li>
-            <li>
-              <span class="t-cyan">✔</span> Controle de limite de bateria: <code>--conservation on|off</code>
-            </li>
-            <li>
-              <span class="t-cyan">✔</span> Saída limpa e rápida sem lentidão de inicialização
-            </li>
-          </ul>
-
-          <a href="#instalacao" class="btn-hero-primary" style="padding: 10px 22px; font-size: 0.95rem;">
-            <span>Aprender Comandos CLI</span>
-          </a>
-        </div>
-
-        <!-- Terminal Window Interativo -->
-        <div class="terminal-box">
-          <div class="terminal-top">
-            <div class="window-controls">
-              <span class="win-dot dot-red"></span>
-              <span class="win-dot dot-yellow"></span>
-              <span class="win-dot dot-green"></span>
-            </div>
-            <div class="terminal-tabs">
-              <button class="terminal-tab-btn active" data-cmd="status">--status</button>
-              <button class="terminal-tab-btn" data-cmd="profile">--profile</button>
-              <button class="terminal-tab-btn" data-cmd="conservation">--conservation</button>
-            </div>
-          </div>
-          <div class="terminal-content" id="terminal-screen">
-<span class="t-dim">$ ducksvantage --status</span>
-<span class="t-cyan">===============================================================</span>
-<span class="t-cyan">       DUCKSVANTAGE v2.5 - DIAGNÓSTICO DO SISTEMA &amp; ACPI       </span>
-<span class="t-cyan">===============================================================</span>
-<span class="t-green">✔ Hardware Detectado:</span> Lenovo Legion Pro 5 16ARX8
-<span class="t-green">✔ Driver ACPI Ativo:</span>  ideapad_acpi + lenovo-wmi-gamezone
-<span class="t-green">✔ Perfis Disponíveis:</span> quiet, balanced, performance, <span class="t-purple">max-power</span>
-<span class="t-yellow">⚡ Perfil Térmico:</span>    <span class="t-purple">[max-power]</span> (Potência EC desbloqueada)
-<span class="t-green">✔ CPU Detectada:</span>      AMD Ryzen 7 7745HX (16 threads @ 5.10 GHz, 58°C)
-<span class="t-green">✔ GPU Dedicada:</span>       NVIDIA GeForce RTX 4060 Laptop (115W, 62°C)
-<span class="t-green">✔ Modo de Conservação:</span> <span class="t-cyan">ATIVO [80%]</span> (Bateria protegida)
-<span class="t-green">✔ Regras UDEV:</span>        Instaladas em /etc/udev/rules.d/ (Sem sudo)
-<span class="t-green">✔ Pop-up OSD Fn+Q:</span>    Wayland / X11 Ativo (Sem roubar foco)
-          </div>
-        </div>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <strong>DucksVantage</strong> &middot; Software livre (MIT) por <a href="https://github.com/Patopatetico2-lab" target="_blank" rel="noopener">Arthur (Patopatetico2-lab)</a>
       </div>
-
-    </div>
-  </section>
-
-  <!-- ====================================================================
-       INSTALAÇÃO MULTI-DISTRO (ABAS)
-       ==================================================================== -->
-  <section class="install-section" id="instalacao">
-    <div class="container">
-      
-      <div class="section-header">
-        <span class="section-tag">INSTALAÇÃO EM 1 MINUTO</span>
-        <h2 class="section-title">Instale na Sua Distro Favorita</h2>
-        <p class="section-desc">
-          O DucksVantage vem com instalador multi-distro que configura os ícones do menu, bandeja do sistema e regras de permissão UDEV automaticamente.
-        </p>
-      </div>
-
-      <div class="install-box">
-        <div class="install-tabs">
-          <button class="install-tab-btn active" data-target="tab-arch">
-            <img src="assets/icons/laptop.svg" width="18" height="18" alt="Arch">
-            <span>CachyOS / Arch Linux</span>
-          </button>
-          <button class="install-tab-btn" data-target="tab-ubuntu">
-            <img src="assets/icons/laptop.svg" width="18" height="18" alt="Ubuntu">
-            <span>Ubuntu / Debian / Pop!_OS</span>
-          </button>
-          <button class="install-tab-btn" data-target="tab-fedora">
-            <img src="assets/icons/laptop.svg" width="18" height="18" alt="Fedora">
-            <span>Fedora / Nobara / RHEL</span>
-          </button>
-          <button class="install-tab-btn" data-target="tab-manual">
-            <img src="assets/icons/tools.svg" width="18" height="18" alt="Manual">
-            <span>Instalação Manual (Git)</span>
-          </button>
-        </div>
-
-        <div class="install-body">
-          <!-- Pane Arch / CachyOS -->
-          <div class="install-pane active" id="tab-arch">
-            <p>Baixe o pacote <code>.pkg.tar.zst</code> pronto nas <a href="https://github.com/Patopatetico2-lab/DucksVantage/releases/latest" target="_blank">Releases do GitHub</a> e instale com 1 comando (ou rode o <code>install.sh</code>):</p>
-            <div class="code-block-wrapper">
-              <button class="btn-copy btn-copy-code" data-clipboard="sudo pacman -U ./ducksvantage-2.5.0-1-any.pkg.tar.zst">Copiar</button>
-              <pre><code>sudo pacman -U ./ducksvantage-2.5.0-1-any.pkg.tar.zst</code></pre>
-            </div>
-            <p style="margin-top: 15px; font-size: 0.85rem; color: #8b949e;">
-              Ou pelo código-fonte: <code>sudo pacman -S python-pyqt6 python-psutil python-pynvml &amp;&amp; sudo ./install.sh</code> (ou <code>cd packaging &amp;&amp; makepkg -si</code>).
-            </p>
-          </div>
-
-          <!-- Pane Ubuntu / Debian -->
-          <div class="install-pane" id="tab-ubuntu">
-            <p>Para Ubuntu 22.04+, Debian 12+, Linux Mint ou Pop!_OS — baixe o <code>.deb</code> (ou <code>.AppImage</code>) nas <a href="https://github.com/Patopatetico2-lab/DucksVantage/releases/latest" target="_blank">Releases do GitHub</a>:</p>
-            <div class="code-block-wrapper">
-              <button class="btn-copy btn-copy-code" data-clipboard="sudo apt install ./ducksvantage_2.5.0_all.deb">Copiar</button>
-              <pre><code>sudo apt install ./ducksvantage_2.5.0_all.deb</code></pre>
-            </div>
-            <p style="margin-top: 15px; font-size: 0.85rem; color: #8b949e;">
-              Ou portátil sem instalar (AppImage): <code>chmod +x DucksVantage-2.5.0-x86_64.AppImage &amp;&amp; ./DucksVantage-2.5.0-x86_64.AppImage</code>
-            </p>
-          </div>
-
-          <!-- Pane Fedora -->
-          <div class="install-pane" id="tab-fedora">
-            <p>Para Fedora, Nobara ou openSUSE — baixe o pacote <code>.rpm</code> nas <a href="https://github.com/Patopatetico2-lab/DucksVantage/releases/latest" target="_blank">Releases do GitHub</a>:</p>
-            <div class="code-block-wrapper">
-              <button class="btn-copy btn-copy-code" data-clipboard="sudo dnf install ./ducksvantage-2.5.0-1.noarch.rpm">Copiar</button>
-              <pre><code>sudo dnf install ./ducksvantage-2.5.0-1.noarch.rpm</code></pre>
-            </div>
-            <p style="margin-top: 15px; font-size: 0.85rem; color: #8b949e;">
-              Ou pelo código-fonte: <code>sudo dnf install python3-pyqt6 python3-psutil python3-pynvml polkit &amp;&amp; sudo ./install.sh</code>
-            </p>
-          </div>
-
-          <!-- Pane Manual -->
-          <div class="install-pane" id="tab-manual">
-            <p>Clone o repositório e rode diretamente sem instalar no sistema:</p>
-            <div class="code-block-wrapper">
-              <button class="btn-copy btn-copy-code" data-clipboard="git clone https://github.com/Patopatetico2-lab/DucksVantage.git
-cd DucksVantage
-pip install -r requirements.txt
-python3 main.py --install-udev
-python3 main.py">Copiar</button>
-              <pre><code>git clone https://github.com/Patopatetico2-lab/DucksVantage.git
-cd DucksVantage
-pip install -r requirements.txt
-python3 main.py --install-udev
-python3 main.py</code></pre>
-            </div>
-          </div>
-        </div>
-      </div>
-
-    </div>
-  </section>
-
-  <!-- ====================================================================
-       FAQ (PERGUNTAS FREQUENTES)
-       ==================================================================== -->
-  <section class="faq-section" id="faq">
-    <div class="container">
-      
-      <div class="section-header">
-        <span class="section-tag">TIRE SUAS DÚVIDAS</span>
-        <h2 class="section-title">Perguntas Frequentes</h2>
-      </div>
-
-      <div class="faq-list">
-        <div class="faq-item open">
-          <div class="faq-question">
-            <h4>O DucksVantage funciona em sessões Wayland (KDE Plasma e GNOME)?</h4>
-            <span class="faq-arrow">▼</span>
-          </div>
-          <div class="faq-answer">
-            <p>
-              Sim! O pop-up OSD e a interface gráfica foram desenvolvidos especificamente com flags de janela Qt compatíveis com Wayland e X11. O overlay translúcido não aceita foco (<code>WindowDoesNotAcceptFocus</code>) e não minimiza jogos rodando em tela cheia via Gamescope, Proton ou Wine.
-            </p>
-          </div>
-        </div>
-
-        <div class="faq-item">
-          <div class="faq-question">
-            <h4>Preciso abrir o programa como `sudo`?</h4>
-            <span class="faq-arrow">▼</span>
-          </div>
-          <div class="faq-answer">
-            <p>
-              Não! O script <code>install.sh</code> instala automaticamente as regras de permissão UDEV (<code>/etc/udev/rules.d/99-ducksvantage.rules</code>). Isso permite que o seu usuário comum controle perfis ACPI, limites de bateria e TDP sem pedir senha root a cada clique.
-            </p>
-          </div>
-        </div>
-
-        <div class="faq-item">
-          <div class="faq-question">
-            <h4>Existe risco de danificar a bateria ou o hardware?</h4>
-            <span class="faq-arrow">▼</span>
-          </div>
-          <div class="faq-answer">
-            <p>
-              Nenhum. O DucksVantage não faz overclock inseguro ou gravações brutas de memória. Ele utiliza exclusivamente as interfaces oficiais expostas pelo kernel Linux (<code>ideapad_acpi</code>, <code>platform_profile</code> e RAPL), as mesmas que o firmware da própria Lenovo foi projetado para responder.
-            </p>
-          </div>
-        </div>
-
-        <div class="faq-item">
-          <div class="faq-question">
-            <h4>Como funciona o Modo de Conservação de 80%?</h4>
-            <span class="faq-arrow">▼</span>
-          </div>
-          <div class="faq-answer">
-            <p>
-              Quando ativado, ele instrui o Controlador Embarcado (EC) do notebook a suspender o carregamento elétrico das células de lítio quando a carga atinge 75–80%. Dessa forma, o notebook passa a ser alimentado diretamente pela fonte de energia, eliminando a degradação química por sobretensão.
-            </p>
-          </div>
-        </div>
-
-        <div class="faq-item">
-          <div class="faq-question">
-            <h4>O DucksVantage fica rodando na bandeja do sistema (tray icon)?</h4>
-            <span class="faq-arrow">▼</span>
-          </div>
-          <div class="faq-answer">
-            <p>
-              Sim! Ele fica discretamente na bandeja do sistema ao fechar a janela principal, com um menu rápido para alternar perfis térmicos, Modo Viagem e sair. Consumindo em média menos de 35 MB de RAM em repouso.
-            </p>
-          </div>
-        </div>
-      </div>
-
-    </div>
-  </section>
-
-  <!-- ====================================================================
-       CTA BANNER FINAL
-       ==================================================================== -->
-  <section class="cta-banner">
-    <div class="container">
-      <div class="cta-card-box">
-        <img src="assets/icons/ducksvantage_logo.svg" alt="Duck Mascot" class="cta-mascot">
-        <h2 style="font-size: clamp(2rem, 4vw, 3rem); margin-bottom: 16px;">
-          Pronto para libertar o seu Lenovo no Linux?
-        </h2>
-        <p style="font-size: 1.15rem; max-width: 680px; margin: 0 auto 36px auto;">
-          Diga adeus ao software inchado do Windows. Tenha controle absoluto da sua máquina com código limpo, rápido e sem telemetria.
-        </p>
-        <div style="display: flex; justify-content: center; gap: 16px; flex-wrap: wrap;">
-          <a href="#instalacao" class="btn-hero-primary" style="font-size: 1.1rem; padding: 15px 36px;">
-            <span>Instalar DucksVantage Grátis</span>
-          </a>
-          <a href="https://github.com/Patopatetico2-lab/DucksVantage" target="_blank" class="btn-hero-secondary" style="font-size: 1.1rem; padding: 15px 32px;">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
-            </svg>
-            <span>Deixar uma Estrela no GitHub</span>
-          </a>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ====================================================================
-       FOOTER
-       ==================================================================== -->
-  <footer class="footer">
-    <div class="container">
-      <div class="footer-top">
-        <div style="display: flex; align-items: center; gap: 12px;">
-          <img src="assets/icons/ducksvantage_logo.svg" width="34" height="34" alt="DucksVantage Logo">
-          <div>
-            <h4 style="font-size: 1.05rem; font-weight: 800; letter-spacing: 0.5px;">DUCKSVANTAGE</h4>
-            <p style="font-size: 0.75rem; color: #8b949e;">Controle de Hardware para Lenovo no Linux</p>
-          </div>
-        </div>
-
-        <div style="display: flex; gap: 20px; font-size: 0.88rem;">
-          <a href="#simulador">Simulador</a>
-          <a href="#recursos">Recursos</a>
-          <a href="#comparativo">Comparativo</a>
-          <a href="#instalacao">Instalação</a>
-          <a href="#faq">FAQ</a>
-        </div>
-      </div>
-
-      <div class="footer-bottom">
-        <p>© 2026 DucksVantage Project por <b>Patopatetico2-lab</b>. Software Livre sob licença <b>MIT</b>.</p>
-        <p>Desenvolvido com Python, PyQt6 e carinho pela comunidade Linux.</p>
+      <div class="footer-links">
+        <a href="https://github.com/Patopatetico2-lab/DucksVantage" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/Patopatetico2-lab/DucksVantage/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/Patopatetico2-lab/DucksVantage/issues" target="_blank" rel="noopener">Issues</a>
+        <a href="#terminal">CLI / Waybar</a>
+        <a href="#instalacao">Instalar</a>
       </div>
     </div>
   </footer>
 
-  <!-- Scripts -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="js/main.js"></script>
 </body>
 </html>
-
