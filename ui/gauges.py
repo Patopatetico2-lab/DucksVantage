@@ -9,6 +9,7 @@ from core.qt_compat import (
     QVariantAnimation, Qt, QSizePolicy
 )
 from ui.theme_tokens import ThemeTokens
+from core.i18n import tr
 
 
 class CircularGauge(QWidget):
@@ -120,7 +121,7 @@ class CircularGauge(QWidget):
         font_title.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.7)
         painter.setFont(font_title)
         title_rect = QRectF(x - 10, y + size * 0.22, size + 20, 18)
-        painter.drawText(title_rect, Qt.AlignmentFlag.AlignCenter, self.title.upper())
+        painter.drawText(title_rect, Qt.AlignmentFlag.AlignCenter, tr(self.title).upper())
 
         # 4. Valor principal no centro
         painter.setPen(QColor(ThemeTokens.TEXT_WHITE_100))
@@ -132,7 +133,7 @@ class CircularGauge(QWidget):
         painter.drawText(val_rect, Qt.AlignmentFlag.AlignCenter, val_display)
 
         # 5. Sub-valor logo abaixo do principal
-        sub_center = self.center_sub_text or f"{int(round(self._current_percent))}%"
+        sub_center = tr(self.center_sub_text) if self.center_sub_text else f"{int(round(self._current_percent))}%"
         painter.setPen(QColor(ThemeTokens.TEXT_WHITE_80))
         font_sub_c = QFont(ThemeTokens.FONT_NAME, 9, QFont.Weight.Normal)
         painter.setFont(font_sub_c)
@@ -144,7 +145,7 @@ class CircularGauge(QWidget):
         font_sub = QFont(ThemeTokens.FONT_NAME, 9, QFont.Weight.Normal)
         painter.setFont(font_sub)
         sub_rect = QRectF(4, h - 22, w - 8, 18)
-        painter.drawText(sub_rect, Qt.AlignmentFlag.AlignCenter, self.bottom_sub_text)
+        painter.drawText(sub_rect, Qt.AlignmentFlag.AlignCenter, tr(self.bottom_sub_text))
 
         painter.end()
 

@@ -21,6 +21,7 @@ from core.qt_compat import (
 )
 from core.models import BatteryHistoryEntry
 from ui.theme_tokens import ThemeTokens
+from core.i18n import tr
 from ui.components import ToggleSwitch, StatusBadge, SubTabSelector, BasicModeHintBar
 from ui.gauges import CircularGauge
 
@@ -60,7 +61,7 @@ class BatteryHealthChart(QWidget):
         if not self.entries:
             painter.setPen(QColor(ThemeTokens.TEXT_LIGHT_GRAY))
             painter.setFont(QFont(ThemeTokens.FONT_NAME, 10))
-            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Sem dados históricos de bateria disponíveis.")
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, tr("Sem dados históricos de bateria disponíveis."))
             painter.end()
             return
 
@@ -108,7 +109,7 @@ class BatteryHealthChart(QWidget):
         painter.setPen(QColor(ThemeTokens.BORDER_CYAN))
         painter.drawText(
             int(pad_left + 8), int(max(14.0, y_design - 6)),
-            f"Capacidade de Fábrica (Design): {design_wh:.2f} Wh (100%)"
+            tr(f"Capacidade de Fábrica (Design): {design_wh:.2f} Wh (100%)")
         )
 
         # Coordenadas dos pontos históricos de energy_full_wh
@@ -169,7 +170,7 @@ class BatteryHealthChart(QWidget):
 
             # Rótulo inferior: Data curta + Ciclo
             short_date = entry.timestamp[-5:] if len(entry.timestamp) >= 5 else entry.timestamp
-            x_lbl = f"{short_date}\nCiclo {entry.cycle_count}"
+            x_lbl = tr(f"{short_date}\nCiclo {entry.cycle_count}")
             painter.setFont(QFont(ThemeTokens.FONT_NAME, 8))
             painter.setPen(QColor(ThemeTokens.TEXT_LIGHT_GRAY))
             painter.drawText(
@@ -180,7 +181,7 @@ class BatteryHealthChart(QWidget):
         # Legenda discreta no canto superior direito
         painter.setFont(QFont(ThemeTokens.FONT_NAME, 8))
         painter.setPen(QColor("#94a3b8"))
-        legend_txt = "● Medição Real" if len(self.entries) > 1 else "● 1ª Leitura Real (histórico cresce por dia)"
+        legend_txt = tr("● Medição Real" if len(self.entries) > 1 else "● 1ª Leitura Real (histórico cresce por dia)")
         painter.drawText(
             int(w - 290), 6, 274, 16,
             int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),

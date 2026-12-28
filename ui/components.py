@@ -10,6 +10,7 @@ from core.qt_compat import (
     QTimer, Qt, Signal, QColor, QPainter, QBrush, QPen, QFont
 )
 from ui.theme_tokens import ThemeTokens
+from core.i18n import tr
 
 class ToggleSwitch(QWidget):
     """Chave de alternância estilizada moderna e compacta."""
@@ -214,7 +215,7 @@ class ToastBanner(QLabel):
         self._timer.timeout.connect(self.hide)
 
     def show_message(self, message: str, accent_color: str = ThemeTokens.ACCENT_STEEL, duration_ms: int = 2800):
-        self.setText(str(message or ""))
+        self.setText(tr(str(message or "")))
         self.setStyleSheet(
             f"background-color: {ThemeTokens.BG_POPUP}; color: {ThemeTokens.TEXT_WHITE_100}; "
             f"border: 1px solid {accent_color}; border-radius: 8px; padding: 8px 14px; font-size: 11px; font-weight: 600;"
@@ -239,7 +240,7 @@ class CommandPaletteDialog(QDialog):
         super().__init__(parent)
         self._commands = list(commands or [])
         self.selected_command: Optional[Dict[str, Any]] = None
-        self.setWindowTitle("Ducksvantage • Busca Rápida (Ctrl+K)")
+        self.setWindowTitle(tr("Ducksvantage • Busca Rápida (Ctrl+K)"))
         self.resize(500, 360)
         self.setStyleSheet(
             f"QDialog {{ background-color: {ThemeTokens.BG_SURFACE_DEEP}; color: {ThemeTokens.TEXT_WHITE_100}; }}"
@@ -250,7 +251,7 @@ class CommandPaletteDialog(QDialog):
         v.setSpacing(10)
 
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Digite aba, perfil, preset ou controle (ex: mux, undervolt, waybar, max)...")
+        self.search_input.setPlaceholderText(tr("Digite aba, perfil, preset ou controle (ex: mux, undervolt, waybar, max)..."))
         self.search_input.setFixedHeight(34)
         self.search_input.textChanged.connect(self._filter_items)
         self.search_input.returnPressed.connect(self._accept_selected)
@@ -273,8 +274,8 @@ class CommandPaletteDialog(QDialog):
         q = str(query or "").strip().lower()
         self.list_widget.clear()
         for cmd in self._commands:
-            title = str(cmd.get("title", ""))
-            sub = str(cmd.get("subtitle", ""))
+            title = tr(str(cmd.get("title", "")))
+            sub = tr(str(cmd.get("subtitle", "")))
             kws = str(cmd.get("keywords", ""))
             hay = f"{title} {sub} {kws}".lower()
             if q and q not in hay:

@@ -6,6 +6,7 @@ from core.qt_compat import (
     QPainter, QColor, QPen, QBrush, QLinearGradient, QPointF, QPainterPath
 )
 from ui.theme_tokens import ThemeTokens
+from core.i18n import tr
 
 
 class FanCurveWidget(QWidget):
@@ -300,16 +301,16 @@ class FanCurveWidget(QWidget):
         # Cabeçalho interno do gráfico
         painter.setFont(QFont(ThemeTokens.FONT_NAME, 9, QFont.Weight.Bold))
         painter.setPen(QColor(accent_hex))
-        painter.drawText(int(pad_left + 4), 22, curve_title)
+        painter.drawText(int(pad_left + 4), 22, tr(curve_title))
 
         if self.fan1_rpm > 0 and self.fan2_rpm > 0:
             rpm_label = f"Fan 1: {self.fan1_rpm} RPM | Fan 2: {self.fan2_rpm} RPM ({self.cpu_temp_c:.1f}°C)"
         elif self.fan1_rpm > 0:
-            rpm_label = f"Ventoinha: {self.fan1_rpm} RPM ({self.cpu_temp_c:.1f}°C)"
+            rpm_label = tr(f"Ventoinha: {self.fan1_rpm} RPM ({self.cpu_temp_c:.1f}°C)")
         elif self.fan2_rpm > 0:
-            rpm_label = f"Ventoinha 2: {self.fan2_rpm} RPM ({self.cpu_temp_c:.1f}°C)"
+            rpm_label = tr(f"Ventoinha 2: {self.fan2_rpm} RPM ({self.cpu_temp_c:.1f}°C)")
         else:
-            rpm_label = f"Operação Atual: {self.cpu_temp_c:.1f}°C -> {int(round(live_pwm))}% PWM (~{int(live_rpm)} RPM)"
+            rpm_label = tr(f"Operação Atual: {self.cpu_temp_c:.1f}°C -> {int(round(live_pwm))}% PWM (~{int(live_rpm)} RPM)")
         painter.setPen(QColor(ThemeTokens.STATUS_GREEN))
         painter.drawText(
             int(pad_left), 8, int(plot_w), 18,

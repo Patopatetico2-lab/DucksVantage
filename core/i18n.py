@@ -1,9 +1,11 @@
 """
-Tradução leve PT-BR / EN-US para o Ducksvantage (core/i18n.py).
-shortcut: dict + Qt tree translation covers main shell, dashboard, tray, OSD and key tab headers; dynamic diagnostic/hardware strings remain in PT-BR until full gettext/.qm extraction.
+Tradução completa PT-BR / EN-US para o Ducksvantage (core/i18n.py).
+Cobre toda a árvore Qt (labels, botões, placeholders, tooltips, combos, menus da bandeja),
+OSD, toast, paleta Ctrl+K, gráficos QPainter e strings dinâmicas com valores ao vivo.
 """
 
-from core.qt_compat import QAction, QComboBox, QLabel, QPushButton, QWidget
+import re
+from core.qt_compat import QAction, QComboBox, QLabel, QLineEdit, QMenu, QPushButton, QWidget
 
 SUPPORTED_LANGUAGES = [
     ("pt_BR", "Português (BR)"),
@@ -22,6 +24,14 @@ EN_US = {
     "  Diagnóstico && Reparo": "  Diagnostics && Repair",
     "  Iluminação RGB": "  RGB Lighting",
     "  Config. && Sistema": "  Settings && System",
+    "Dashboard": "Dashboard",
+    "CPU & Térmico": "CPU & Thermal",
+    "GPU & Tela": "GPU & Display",
+    "Automação & Atalhos": "Automation & Hotkeys",
+    "Bateria & Rede": "Battery & Network",
+    "Diagnóstico & Reparo": "Diagnostics & Repair",
+    "Iluminação RGB": "RGB Lighting",
+    "Config. & Sistema": "Settings & System",
     "MODO DA INTERFACE": "INTERFACE MODE",
     "Básico": "Basic",
     "Avançado": "Advanced",
@@ -32,7 +42,91 @@ EN_US = {
     "DESEMPENHO": "PERFORMANCE",
     "MAX-POWER": "MAX-POWER",
     "CUSTOM": "CUSTOM",
+    "ATIVO": "ACTIVE",
+    "INATIVO": "INACTIVE",
+    "DISPONÍVEL": "AVAILABLE",
+    "ATENÇÃO": "WARNING",
+    "ATIVO NO BOOT": "ENABLED AT BOOT",
+    "ATUALIZAÇÃO DISPONÍVEL": "UPDATE AVAILABLE",
+    "PERMISSÕES OK": "PERMISSIONS OK",
+    "REQUER CONFIGURAÇÃO": "SETUP REQUIRED",
+    "REQUER REPARO": "REPAIR NEEDED",
+    "AUTO-SWITCH ATIVO": "AUTO-SWITCH ACTIVE",
+    "NO THROTTLING": "NO THROTTLING",
+    "SEM THROTTLING": "NO THROTTLING",
+    "GPU ATIVA": "GPU ACTIVE",
+    "RGB INDISPONÍVEL": "RGB UNAVAILABLE",
+    "TECLADO RGB ATIVO": "RGB KEYBOARD ACTIVE",
+    "SEM MONITOR EXTERNO": "NO EXTERNAL MONITOR",
+    "REPOUSO ECONÔMICO (D3COLD)": "POWER SAVING (D3COLD)",
+    "PADRÃO (INATIVO)": "DEFAULT (INACTIVE)",
+    "EC AUTOMÁTICO": "EC AUTOMATIC",
+    "REDE OTIMIZADA": "NETWORK OPTIMIZED",
+    "AJUSTES TÉRMICOS & POTÊNCIA": "THERMAL & POWER SETTINGS",
+    "Busca Rápida de Configurações e Ações (Ctrl+K)": "Quick Search Settings and Actions (Ctrl+K)",
+    "Modo Básico: foco nos controles do dia a dia, perfis simples e visão clara.": "Basic Mode: focuses on everyday controls, simple profiles, and a clean layout.",
+    "Modo Avançado: ajuste fino de TDP, Undervolt, curvas EC, MUX, BIOS e diagnóstico.": "Advanced Mode: fine-grained TDP, undervolt, EC fan curves, MUX, BIOS, and diagnostics.",
+    "Ducksvantage • Busca Rápida (Ctrl+K)": "Ducksvantage • Quick Search (Ctrl+K)",
+    "Digite aba, perfil, preset ou controle (ex: mux, undervolt, waybar, max)...": "Type a tab, profile, preset, or control (e.g., mux, undervolt, waybar, max)...",
+    "Ativar Modo Avançado": "Enable Advanced Mode",
+    "Idioma: Português (BR)": "Language: English (US)",
+    "Exportar Histórico em CSV": "Export History to CSV",
+    "Arquivos CSV (*.csv)": "CSV Files (*.csv)",
+    "Exportar CSV": "Export CSV",
+    "GPU MUX Switch - Reinicialização Necessária": "GPU MUX Switch - Reboot Required",
+    "Padrão de Fábrica Restaurado": "Factory Defaults Restored",
+    "Teste de Pop-up OSD": "OSD Pop-up Test",
+    "Atalho Não Executado": "Hotkey Not Executed",
+    "Não foi possível executar a ação configurada.": "Could not execute the configured action.",
+    "Carga 100% Concluída": "100% Charge Complete",
+    "Carga 100% Única Ativada": "One-Time 100% Charge Enabled",
+    "Carregador Plugado • Perfil Restaurado": "Charger Plugged In • Profile Restored",
+    "Carregador Removido • Economia de Energia": "Charger Unplugged • Power Saving",
+    "Carregador Removido • Usando Bateria": "Charger Unplugged • On Battery",
+    "Alimentação AC Conectada": "AC Power Connected",
+    "Conservação 80% Restaurada": "80% Conservation Restored",
+    "Desempenho Padrão Restaurado": "Default Performance Restored",
+    "Ducksvantage • Conservação 80% Reativada": "Ducksvantage • 80% Conservation Re-enabled",
+    "Horário Silencioso Ativado": "Quiet Hours Enabled",
+    "Horário Silencioso Encerrado": "Quiet Hours Ended",
+    "Inicialização automática desativada": "Autostart disabled",
+    "Iniciar com o Sistema": "Start with System",
+    "Iniciará na bandeja ao ligar o computador": "Will start minimized to tray at login",
+    "Modo Bateria Ativado": "Battery Mode Enabled",
+    "Modo Custom Lenovo (WMI)": "Lenovo Custom Mode (WMI)",
+    "Modo Mesa (Monitor Externo)": "Dock Mode (External Monitor)",
+    "Monitor Externo Desconectado": "External Monitor Disconnected",
+    "Modo Silencioso aplicado": "Quiet Mode applied",
+    "Modo Viagem (Eco-Mode Extremo)": "Travel Mode (Extreme Eco)",
+    "Modo Viagem Ativado (Bateria Baixa)": "Travel Mode Enabled (Low Battery)",
+    "Modo Viagem Desativado": "Travel Mode Disabled",
+    "Perfil anterior restaurado": "Previous profile restored",
+    "Limite de proteção ~80% ativo no EC": "~80% protection limit active on EC",
+    "Retorna aos 80% ao completar a carga": "Returns to 80% once charge finishes",
+    "Sincronizado com o controlador do hardware": "Synced with hardware controller",
+    "Alerta da Bateria": "Battery Alert",
+    # Command Palette
+    "Gauges, perfil térmico e painel Edge": "Gauges, thermal profile, and Edge panel",
+    "TDP PL1/PL2, Turbo, Governor, Curva de Fan, Undervolt": "TDP PL1/PL2, Turbo, Governor, Fan Curve, Undervolt",
+    "GPU MUX, Hz, VRR, Dock, LCD Overdrive, BIOS WMI": "GPU MUX, Hz, VRR, Dock, LCD Overdrive, BIOS WMI",
+    "Presets, Auto-Switch jogos, App Rules, Tecla Copilot": "Presets, Game Auto-Switch, App Rules, Copilot Key",
+    "Conservação 80%, Carga 100%, Histórico, Wi-Fi, USB Wakeup": "80% Conservation, 100% Charge, History, Wi-Fi, USB Wakeup",
+    "Checar trava 20W NVIDIA, FPS baixo, reparo 1-clique": "Check NVIDIA 20W cap, low FPS, 1-click repair",
+    "Idioma, Tema, OSD, UDEV, Waybar, Plasma, Backup": "Language, Theme, OSD, UDEV, Waybar, Plasma, Backup",
+    "Efeitos e cores 4 zonas do teclado": "4-zone keyboard effects and colors",
+    "Alterar modo térmico ACPI": "Switch ACPI thermal mode",
+    "Alternar Modo Viagem (Eco)": "Toggle Travel Mode (Eco)",
+    "Economia extrema de bateria": "Extreme battery saving",
+    "Ciclar Taxa de Atualização (Hz)": "Cycle Refresh Rate (Hz)",
+    "Alternar frequência da tela": "Switch display refresh rate",
+    "Executar Verificação do Sistema": "Run System Check",
+    "Abre Diagnóstico e roda checagem": "Opens Diagnostics and runs check",
+    "Executar Verificação para Jogos": "Run Gaming Check",
+    "Abre Diagnóstico e checa GPU/FPS": "Opens Diagnostics and checks GPU/FPS",
+    "Exportar Gráfico ao Vivo (CSV)": "Export Live Chart (CSV)",
+    "Salva amostras de temperatura, W e RPM": "Saves temperature, W, and RPM samples",
     # Dashboard
+    "Telemetria em Tempo Real": "Real-Time Telemetry",
     "Modo Térmico": "Thermal Mode",
     "Silencioso": "Quiet",
     "Baixo ruído": "Low noise",
@@ -43,9 +137,12 @@ EN_US = {
     "Max-Power": "Max-Power",
     "Máximo": "Maximum",
     "Histórico": "History",
-    "SEM THROTTLING": "NO THROTTLING",
+    "Histórico térmico dos últimos 2 minutos": "Thermal history for the last 2 minutes",
+    "Exportar amostras do gráfico ao vivo para CSV": "Export live chart samples to CSV",
     "Zerar": "Reset",
+    "Temp": "Temp",
     "Modo Viagem": "Travel Mode",
+    "1-Clique: Brilho 40% + Conservação 80% + GPU D3cold + Turbo Off...": "1-Click: 40% Brightness + 80% Conservation + GPU D3cold + Turbo Off...",
     "Auto-Switch em Jogos": "Game Auto-Switch",
     "Ativa Max-Power / Desempenho em jogos": "Sets Max-Power / Performance in games",
     "Ativa Desempenho em jogos": "Sets Performance in games",
@@ -61,7 +158,45 @@ EN_US = {
     "Méd": "Med",
     "Alto": "High",
     "Verificar Sistema && Jogos": "Check System && Games",
+    "Verifica trava de 20W na GPU, baixo FPS em jogos, temperaturas e sincronização.": "Checks 20W GPU power cap, low game FPS, temperatures, and service sync.",
+    "Permissões de controle pendentes — configure uma única vez para trocar modos térmicos, ventoinhas e bateria sem senha.": "Control permissions pending — set up once to switch thermal modes, fans, and battery without a password.",
+    "Atualização de segurança disponível para as permissões do sistema — clique ao lado para atualizar em 1 clique.": "Security update available for system permissions — click the button to update in 1 click.",
+    "Placa NVIDIA em repouso econômico (0W)": "NVIDIA GPU in power-saving sleep (0W)",
+    "Repouso": "Idle",
+    "Ativa": "Active",
+    "Integrada": "Integrated",
+    "Não suportado": "Not supported",
+    "Automático": "Automatic",
+    "Turbo Máx.": "Max Turbo",
+    "Aguardando...": "Waiting...",
+    "Suspensa • 0.0W": "Suspended • 0.0W",
+    # Live Thermal Chart & Fan Curve
+    "— Ventoinha RPM": "— Fan RPM",
+    "Ainda não há amostras coletadas para exportar.": "No samples collected yet to export.",
+    "Caminho de destino inválido.": "Invalid destination path.",
+    "Curva Agressiva (Performance • Clique em um Ponto para Customizar)": "Aggressive Curve (Performance • Click a Point to Customize)",
+    "Curva Customizada Interativa (EC Ativo • Arraste os Pontos)": "Interactive Custom Curve (EC Active • Drag Points)",
+    "Curva Dinâmica EC (Balanced • Arraste qualquer Ponto para Editar)": "Dynamic EC Curve (Balanced • Drag any Point to Edit)",
+    "Curva Extrema (Max-Power • Clique em um Ponto para Customizar)": "Extreme Curve (Max-Power • Click a Point to Customize)",
+    "Curva Silenciosa 0 RPM (Low-Power • Clique em um Ponto para Customizar)": "Silent 0 RPM Curve (Low-Power • Click a Point to Customize)",
+    # OSD
+    "Alimentação AC • Fluidez Máxima": "AC Power • Max Smoothness",
+    "Atalho Fn + Q": "Fn + Q Shortcut",
+    "BIOS / WMI • Parâmetros Customizados Ativos": "BIOS / WMI • Custom Parameters Active",
+    "Fn + Q • Ajuste Automático Inteligente": "Fn + Q • Smart Automatic Tuning",
+    "Fn + Q • Envelope Térmico & Potência Máxima": "Fn + Q • Max Thermal & Power Envelope",
+    "Fn + Q • Envelope Térmico Elevado": "Fn + Q • High Thermal Envelope",
+    "Fn + R • Taxa de Atualização": "Fn + R • Refresh Rate",
+    "Modo Bateria • Economia de Energia": "Battery Mode • Power Saving",
+    "Modo Híbrido (Optimus)": "Hybrid Mode (Optimus)",
+    "Modo Personalizado (Custom)": "Custom Mode",
+    "Modo de GPU alterado com sucesso": "GPU mode changed successfully",
+    "Reinicialização necessária para ativar": "Reboot required to activate",
+    "Tempo de resposta padrão do painel": "Default panel response time",
+    "silencioso": "quiet",
     # System Tray
+    "Modos Térmicos": "Thermal Modes",
+    "Taxa de Atualização (Hz)": "Refresh Rate (Hz)",
     "Modo Silencioso": "Quiet Mode",
     "Modo Equilibrado": "Balanced Mode",
     "Modo Desempenho": "Performance Mode",
@@ -73,6 +208,8 @@ EN_US = {
     "Verificar Sistema / Jogos": "Check System / Games",
     "Abrir Ducksvantage": "Open Ducksvantage",
     "Encerrar Aplicativo": "Quit Ducksvantage",
+    "Bateria": "Battery",
+    "Tomada": "AC Power",
     # About / Settings Tab
     "Preferências & Integração": "Preferences & Integration",
     "Hardware & Permissões": "Hardware & Permissions",
@@ -80,37 +217,132 @@ EN_US = {
     "Verificar Atualizações": "Check for Updates",
     "Saúde e Vida Útil do SSD NVMe (SMART)": "NVMe SSD Health & Wear (SMART)",
     "Inicia o Ducksvantage silenciosamente na bandeja ao ligar o computador.": "Starts Ducksvantage silently in the system tray at login.",
+    "Atalho XDG (~/.config/autostart/ducksvantage.desktop com --minimized)": "XDG shortcut (~/.config/autostart/ducksvantage.desktop with --minimized)",
     "Preferências do Aplicativo, Pop-up OSD & Backup": "App Preferences, OSD Pop-up & Backup",
+    "Preferências do Aplicativo & Pop-up OSD": "App Preferences & OSD Pop-up",
     "Personalize o overlay OSD no Wayland/X11, perfis de tomada/bateria e exporte suas configurações.": "Customize Wayland/X11 OSD overlay, AC/Battery profiles, theme and backups.",
     "Exibir Pop-up Flutuante (OSD) ao trocar Fn+Q, Jogos ou Brilho": "Show Floating Pop-up (OSD) on Fn+Q, Games or Brightness",
     "Posição:": "Position:",
     "Duração:": "Duration:",
+    "1,2s (Rápido)": "1.2s (Fast)",
+    "1,8s (Padrão)": "1.8s (Default)",
     "Testar OSD": "Test OSD",
     "Minimizar para a bandeja do sistema ao clicar em Fechar (X)": "Minimize to system tray when clicking Close (X)",
     "Idioma / Language:": "Language:",
     "Tema Visual:": "Visual Theme:",
+    "Obsidiana (Azul-Aço)": "Obsidian (Steel Blue)",
+    "Alto Contraste": "High Contrast",
     "Alternar perfil térmico automaticamente entre Tomada (AC) e Bateria": "Auto-switch thermal profile between AC Power and Battery",
     "Perfil na Tomada (AC):": "On AC Power:",
     "Perfil na Bateria:": "On Battery:",
     "Personalizar Modo Viagem (Economia)": "Customize Travel Mode (Eco)",
+    "Escolha o que o Modo Viagem pode alterar ao ativar (e restaurar ao desativar):": "Choose what Travel Mode changes when enabled (and restores when disabled):",
+    "Reduzir brilho da tela ao ativar Modo Viagem (restaura o normal ao desligar)": "Dim display brightness in Travel Mode (restores when disabled)",
+    "Perfil Silencioso (Low Power)": "Quiet Profile (Low Power)",
+    "Ativar Conservação (~80%)": "Enable Conservation (~80%)",
+    "Desativar CPU Turbo Boost": "Disable CPU Turbo Boost",
+    "Limitar TDP da CPU (15W/25W)": "Limit CPU TDP (15W/25W)",
+    "Forçar GPU em repouso (D3cold)": "Force GPU to sleep (D3cold)",
+    "Economia de energia no Wi-Fi": "Wi-Fi power saving",
+    "Reduzir tela para menor Hz": "Lower display refresh rate",
+    "Desligar luz do teclado": "Turn off keyboard backlight",
+    "Alerta Térmico de SSD NVMe (desativado por padrão; nunca aparece durante jogos)": "NVMe SSD Thermal Alert (disabled by default; never shown during games)",
     "Trava Fn (Fn-Lock) • Alterna F1–F12 diretos vs multimídia": "Fn-Lock • Toggles F1–F12 standard vs media keys",
     "Energia USB Sempre Ativa (Carregar celular com notebook suspenso)": "Always-On USB Power (Charge devices while suspended)",
     "Exportar Backup (JSON)": "Export Backup (JSON)",
     "Importar Backup (JSON)": "Import Backup (JSON)",
+    "Exportar Backup de Configurações": "Export Settings Backup",
+    "Importar Backup de Configurações": "Import Settings Backup",
     "Restaurar Padrão de Fábrica": "Factory Reset",
     "Resetar Configurações": "Reset Settings",
+    "Resetar Configurações de Fábrica": "Reset to Factory Defaults",
+    "Configurações Restauradas": "Settings Restored",
+    "Desfaz alterações feitas no aplicativo (ventoinha, brilho, perfis, limites e atalhos) e restaura os padrões originais.": "Undoes app changes (fans, brightness, profiles, limits, and hotkeys) and restores defaults.",
     "Permissões do Sistema (Acesso Direto sem Senha)": "System Permissions (Passwordless Access)",
+    "Permissões do Sistema": "System Permissions",
+    "Permite alterar modos térmicos, conservação da bateria e brilho sem digitar senha a cada clique.": "Allows changing thermal modes, battery conservation, and brightness without a password prompt.",
     "Instalar / Reparar Permissões UDEV": "Install / Repair UDEV Permissions",
+    "Reaplicar / Reparar Permissões": "Reapply / Repair Permissions",
+    "Atualizar Permissões Agora": "Update Permissions Now",
+    "Reparar Permissões Agora": "Repair Permissions Now",
     "Copiar Regra UDEV": "Copy UDEV Rules",
+    "Regras UDEV em /etc/udev/rules.d/99-ducksvantage.rules para escrita direta em /sys/": "UDEV rules in /etc/udev/rules.d/99-ducksvantage.rules for direct /sys/ writes",
+    "Regras UDEV copiadas! Instale via botão UDEV ou sudo ./setup_udev.sh": "UDEV rules copied! Install via the UDEV button or sudo ./setup_udev.sh",
     "Integração com Desktop & Barras (KDE Plasma 6 • Waybar • Hyprland • Sway)": "Desktop & Bar Integration (KDE Plasma 6 • Waybar • Hyprland • Sway)",
+    "Exibe temperaturas e perfil ativo no painel do KDE (Plasmoid + KRunner) ou via JSON nativo no Waybar / Tiling WMs.": "Shows temps and active profile in KDE panel (Plasmoid + KRunner) or native JSON in Waybar / tiling WMs.",
     "Instalar Widget Plasma 6 (Plasmoid)": "Install Plasma 6 Widget (Plasmoid)",
     "Ativar Plugin KRunner (Alt+Espaço)": "Enable KRunner Plugin (Alt+Space)",
+    "Reinstalar Plugin KRunner (Alt+Espaço)": "Reinstall KRunner Plugin (Alt+Space)",
     "Copiar Config Waybar / Hyprland / Sway": "Copy Waybar / Hyprland / Sway Config",
-    # Tabs headers & primary controls
+    "Config Waybar / Hyprland / Sway copiada para a área de transferência!": "Waybar / Hyprland / Sway config copied to clipboard!",
+    "Substituto universal e leve do Lenovo Vantage para notebooks Legion, LOQ, IdeaPad e Yoga no Linux.": "Lightweight universal Lenovo Vantage replacement for Legion, LOQ, IdeaPad, and Yoga laptops on Linux.",
+    "Sistema Operacional": "Operating System",
+    "Placa Gráfica (GPU)": "Graphics Card (GPU)",
+    "Versão & Data da BIOS": "BIOS Version & Date",
+    "Versão do Kernel": "Kernel Version",
+    "Placa-Mãe (Board)": "Motherboard (Board)",
+    "Diagnóstico Markdown sem dados pessoais • Checagem manual no GitHub (zero telemetria).": "Privacy-safe Markdown diagnostics • Manual GitHub update check (zero telemetry).",
+    "Total Gravado (TBW)": "Total Written (TBW)",
+    "Horas Ligado": "Power-On Hours",
+    "Ciclos de Energia": "Power Cycles",
+    "Total Lido": "Total Read",
+    "Aguardando autenticação...": "Waiting for authentication...",
+    "Consultando atualizações no GitHub...": "Checking GitHub for updates...",
+    "Consulte a página do GitHub para ver o changelog.": "Check the GitHub release page for the changelog.",
+    "Atualização Disponível • Ducksvantage": "Update Available • Ducksvantage",
+    "Relatório técnico de diagnóstico copiado!": "Technical diagnostic report copied!",
+    "Modo Básico ativo • Backup JSON, detalhes técnicos DMI (BIOS/Kernel/Board), diagnóstico Markdown, SMART NVMe detalhado e cópia UDEV disponíveis no Modo Avançado.": "Basic Mode active • JSON backup, DMI details (BIOS/Kernel/Board), Markdown diagnostics, detailed NVMe SMART, and UDEV copy are available in Advanced Mode.",
+    "Modo Silencioso (Low-Power)": "Quiet Mode (Low-Power)",
+    "Modo Equilibrado (Balanced)": "Balanced Mode",
+    "Modo Desempenho (Performance)": "Performance Mode",
+    "Modo Silencioso (Economia)": "Quiet Mode (Power Saving)",
+    # Performance Tab
     "CPU Turbo Boost": "CPU Turbo Boost",
+    "Controle de boost de frequência do processador.": "Processor frequency boost control.",
+    "Permite frequências máximas acima do clock base.": "Allows maximum frequencies above base clock.",
     "CPU Scaling Governor": "CPU Scaling Governor",
+    "Política de escalonamento de frequência de todos os núcleos.": "Frequency scaling policy for all CPU cores.",
+    "Seleção de desempenho e economia de frequência da CPU.": "CPU frequency performance and power-saving selection.",
+    "Frequência e envelope térmico gerenciados pelo perfil ativo no Dashboard. No Modo Avançado você pode forçar CPU Turbo Boost e Scaling Governor manualmente.": "Frequency and thermal envelope managed by the active Dashboard profile. In Advanced Mode you can force CPU Turbo Boost and Scaling Governor manually.",
+    "Ventoinhas & Controle Térmico": "Fans & Thermal Control",
+    "Ventoinhas & Limites de Potência": "Fans & Power Limits",
+    "Controle fácil de ventilação em 1 clique + limites de energia e alvos térmicos.": "1-click fan control plus power limits and thermal targets.",
+    "Controle fácil em 1 clique da resposta das ventoinhas e alvos térmicos do notebook.": "1-click fan response and thermal target control.",
     "Modo de Ventilação": "Cooling Mode",
+    "Ventilação independente do perfil • No Modo Avançado você também pode ajustar os alvos térmicos WMI.": "Profile-independent cooling • In Advanced Mode you can also adjust WMI thermal targets.",
+    "Ventilação Padrão por Perfil de Desempenho": "Default Cooling per Performance Profile",
+    "Escolha qual ventilação entra automaticamente ao trocar de perfil (padrão: Automático do EC em todos).": "Choose which fan mode activates when switching profiles (default: EC Automatic on all).",
+    "Ajuste a ventilação sem alterar seu perfil de desempenho (Silencioso, Equilibrado, Desempenho ou Max-Power):": "Adjust cooling without changing your performance profile (Quiet, Balanced, Performance, or Max-Power):",
+    "Ajuste a ventilação sem alterar seu perfil de desempenho (cada perfil começa no Automático):": "Adjust cooling without changing your performance profile (each profile defaults to Automatic):",
+    "Silencioso:": "Quiet:",
+    "Equilibrado:": "Balanced:",
+    "Desempenho:": "Performance:",
+    "Automático (EC)": "Automatic (EC)",
+    "Automática (EC)": "Automatic (EC)",
+    "Mais Frio (WMI)": "Cooler (WMI)",
+    "Turbo Máximo": "Max Turbo",
+    "Turbo Máximo (~5500 RPM)": "Max Turbo (~5500 RPM)",
+    "Turbo Máximo Contínuo": "Continuous Max Turbo",
+    "Equilibrado EC": "EC Balanced",
+    "Curva Silenciosa": "Silent Curve",
+    "Curva Customizada": "Custom Curve",
+    "Curva PWM silenciosa (disponível em controle PWM contínuo)": "Silent PWM curve (available with continuous PWM control)",
+    "O firmware ajusta as ventoinhas automaticamente conforme o perfil ativo": "Firmware automatically adjusts fans for the active profile",
+    "Reduz o limite térmico alvo (CPU/GPU) para acelerar a ventoinha mais cedo": "Lowers target thermal threshold (CPU/GPU) so fans ramp up earlier",
+    "Força rotação máxima (~5500 RPM) no perfil atual sem trocar o perfil": "Forces max fan speed (~5500 RPM) without changing the active profile",
+    "Temperatura em que o EC acelera a ventoinha da CPU (quanto menor, mais fresca)": "Temperature where EC ramps up CPU fan (lower = cooler)",
+    "Temperatura em que o EC acelera a ventoinha da GPU": "Temperature where EC ramps up GPU fan",
+    "Dica: Forçar Turbo acelera a ventoinha ao máximo (~5500 RPM) mantendo seu perfil de desempenho atual intacto.": "Tip: Force Max spins fans at maximum (~5500 RPM) while keeping your active performance profile intact.",
+    "Valores menores antecipam a ventoinha no perfil Custom.": "Lower values ramp up fans earlier in Custom profile.",
+    "Ventoinha EC: Automática • Atual: -- RPM": "EC Fan: Automatic • Current: -- RPM",
+    "Limites Imediatos do Processador via Intel RAPL / Powercap:": "Immediate CPU Power Limits via Intel RAPL / Powercap:",
+    "Limites de Potência (TDP)": "Power Limits (TDP)",
+    "Ajuste de potência sustentada (PL1) e pico boost (PL2) da CPU.": "Tune CPU sustained power (PL1) and peak boost (PL2).",
+    "Normal (45/65W)": "Normal (45/65W)",
+    "Padrão (0)": "Default (0)",
     "Aplicar": "Apply",
+    "Aplicar Offsets": "Apply Offsets",
+    "Aplicar Offset WMI": "Apply WMI Offset",
     "Forçar Turbo (~5500 RPM)": "Force Max (~5500 RPM)",
     "Voltar p/ Auto EC": "Back to EC Auto",
     "Aplicar Alvos Térmicos": "Apply Thermal Targets",
@@ -118,65 +350,404 @@ EN_US = {
     "Aplicar Limites TDP": "Apply TDP Limits",
     "Confirmar Estabilidade": "Confirm Stability",
     "Reset 0 mV": "Reset 0 mV",
+    "Offsets negativos com Watchdog de estabilidade de 15s": "Negative offsets with 15s stability Watchdog",
+    "Offsets negativos com Watchdog de estabilidade de 15s e Boost AC WMI.": "Negative offsets with 15s stability Watchdog and WMI AC Boost.",
+    "Teste de Estabilidade (15s): confirme estabilidade ou as tensões voltarão para 0 mV.": "Stability Test (15s): confirm stability or voltages will reset to 0 mV.",
+    "Tempo limite do Watchdog (15s) expirado": "Watchdog timeout (15s) expired",
+    "Limite seguro [-150 mV, 0 mV]. Em caso de travamento, o Watchdog restaura 0 mV no boot.": "Safe range [-150 mV, 0 mV]. On crash, the Watchdog restores 0 mV at boot.",
+    "Boost Dinâmico GPU (Lenovo WMI)": "GPU Dynamic Boost (Lenovo WMI)",
+    "Offset dinâmico de potência da GPU NVIDIA via Lenovo WMI.": "Dynamic NVIDIA GPU power offset via Lenovo WMI.",
+    "Sem throttling ativo": "No active throttling",
+    "Proteção térmica automática ativa acima de 78°C.": "Automatic thermal protection active above 78°C.",
+    "Escolha um modo de ventilação (sem trocar o perfil), velocidade manual ou curva PWM.": "Choose a cooling mode (without changing profile), manual speed, or PWM curve.",
+    "Modo Básico ativo • Ajuste fino (Turbo Boost, Governor, Curva PWM de 5 pontos, Passivo 0 RPM, PL1/PL2 RAPL e Undervolt) disponível no Modo Avançado.": "Basic Mode active • Fine-tuning (Turbo Boost, Governor, 5-point PWM Curve, Passive 0 RPM, RAPL PL1/PL2, and Undervolt) is available in Advanced Mode.",
+    # GPU & Display Tab
+    "Consumo em tempo real, memória de vídeo, frequências e economia de energia.": "Real-time power draw, video memory, clocks, and power saving.",
     "Energia da Placa Dedicada (Optimus / D3cold)": "Dedicated GPU Power (Optimus / D3cold)",
+    "Placa dedicada em repouso econômico (0 W consumidos) — ela acorda automaticamente ao abrir jogos ou apps 3D.": "Dedicated GPU in power-saving sleep (0 W draw) — wakes automatically for games or 3D apps.",
+    "Modo 'Automático' (Optimus): a GPU descansa quando ociosa (0W) e acorda ao abrir jogos.": "Automatic mode (Optimus): GPU sleeps when idle (0W) and wakes for games.",
+    "Modo 'Sempre Ativa' (PCIe on): a GPU não entra em repouso (maior consumo na bateria).": "Always-On mode (PCIe on): GPU stays awake (higher battery drain).",
+    "No modo automático a GPU descansa quando ociosa (0W) e liga sozinha ao abrir jogos.": "In automatic mode the GPU sleeps when idle (0W) and wakes automatically for games.",
     "Acordar GPU Agora": "Wake GPU Now",
+    "Manter sempre acordada:": "Keep always awake:",
+    "Sempre acordada:": "Keep awake:",
+    "Ative apenas se precisar manter a GPU sempre acordada (consome mais bateria).": "Enable only if you need the GPU kept awake (uses more battery).",
+    "Ative apenas se precisar manter a GPU sempre acordada (consome mais bateria). Deixe desligado para economia automática.": "Enable only if you need the GPU kept awake (uses more battery). Leave off for automatic power saving.",
+    "Inclui suspensão automática PCIe D3cold e estado P-State da GPU": "Includes automatic PCIe D3cold suspend and GPU P-State",
+    "Lendo estado da GPU...": "Reading GPU state...",
+    "Clock Máx GPU:": "Max GPU Clock:",
+    "Automático (Sem trava)": "Automatic (Unlocked)",
+    "1350 MHz (Frio)": "1350 MHz (Cool)",
+    "1650 MHz (Equilibrado)": "1650 MHz (Balanced)",
+    "1950 MHz (Alto)": "1950 MHz (High)",
+    "2250 MHz (Máximo)": "2250 MHz (Maximum)",
+    "Frequência Core": "Core Clock",
+    "Em repouso (0 MHz)": "Idle (0 MHz)",
+    "Temperatura GPU": "GPU Temperature",
+    "Em repouso": "Idle",
+    "Consumo Elétrico": "Power Draw",
+    "Memória VRAM": "VRAM Memory",
+    "Memória Compartilhada": "Shared Memory",
+    "Em repouso (ativa em jogos)": "Idle (active in games)",
+    "Carga do Núcleo": "Core Load",
+    "Repouso Optimus (D3cold)": "Optimus Sleep (D3cold)",
     "Potência da GPU & Modo Custom Lenovo": "GPU Power & Lenovo Custom Mode",
+    "Controle direto da potência da GPU NVIDIA (cTGP), Dynamic Boost e limites WMI da placa.": "Direct NVIDIA GPU power (cTGP), Dynamic Boost, and WMI limit controls.",
+    "Modos Rápidos 1-Clique (Ativa Perfil Custom):": "1-Click Quick Presets (Enables Custom Profile):",
+    "Jogos Frios & Silenciosos": "Cool & Quiet Gaming",
+    "Potência Máxima GPU": "Max GPU Power",
+    "Potência Base da GPU (cTGP):": "GPU Base Power (cTGP):",
+    "Limite Cruzado CPU+GPU:": "Cross-Load Limit (CPU+GPU):",
     "Restaurar Padrão": "Restore Defaults",
     "Aplicar Limites Custom": "Apply Custom Limits",
     "GPU MUX Switch": "GPU MUX Switch",
+    "Alterne entre os modos gráficos suportados pelo notebook.": "Switch between graphics modes supported by this laptop.",
+    "A alteração de modo de GPU exige reinicialização do sistema ou sessão.": "Changing GPU mode requires a system or session reboot.",
+    "iGPU renderiza a tela com aceleração dGPU sob demanda.": "iGPU drives the display with on-demand dGPU acceleration.",
+    "Conexão direta no monitor com menor latência.": "Direct display connection for lowest latency.",
+    "GPU dedicada desligada em nível PCIe para máxima bateria.": "Dedicated GPU powered off at PCIe level for max battery life.",
     "Taxa de Atualização do Painel": "Panel Refresh Rate",
+    "Troca de frequência (Hz) compatível com Wayland (KDE / wlroots) e X11.": "Refresh rate (Hz) switching for Wayland (KDE / wlroots) and X11.",
+    "Painel Interno (eDP-1)": "Internal Panel (eDP-1)",
+    "Selecione a taxa de atualização ou use Fn + R (Alt + R).": "Select refresh rate or press Fn + R (Alt + R).",
     "Ciclar Fn + R": "Cycle Fn + R",
     "Trocar Hz Automaticamente (Tomada vs Bateria)": "Auto-Switch Refresh Rate (AC vs Battery)",
+    "Opcional (aguarda 2,5s após tirar/colocar o carregador): trocar Hz faz o painel piscar rapidamente por ~1-2s.": "Optional (waits 2.5s after plugging/unplugging): switching Hz briefly blanks the panel for ~1-2s.",
+    "Desativado por padrão para evitar que a tela apague rapidamente ao tirar/colocar o carregador. Se ativar, aguarda 2,5s de segurança antes de mudar.": "Disabled by default to prevent brief blanking on plug/unplug. If enabled, waits 2.5s before switching.",
     "Na tomada:": "On AC:",
     "Na bateria:": "On Battery:",
     "VRR / Adaptive Sync (Taxa Variável)": "VRR / Adaptive Sync",
+    "Sincroniza a taxa da tela com os quadros por segundo para eliminar cortes de imagem.": "Syncs display refresh rate with frame rate to prevent screen tearing.",
+    "Controle de VRR / Adaptive Sync via kscreen-doctor (Wayland)": "VRR / Adaptive Sync control via kscreen-doctor (Wayland)",
+    "Desligado": "Off",
+    "Sempre": "Always",
     "Modo Mesa / Monitor Externo Automático (HDMI / DP)": "Dock Mode / External Monitor Auto-Switch",
+    "Detecta monitor externo plugado e ajusta perfil térmico, Hz máximo e comportamento da tampa.": "Detects external monitors and adjusts thermal profile, max Hz, and lid behavior.",
+    "Perfil ao conectar monitor externo:": "Profile on external monitor:",
+    "Forçar taxa de atualização máxima (Hz) enquanto na mesa": "Force max refresh rate (Hz) while docked",
+    "Impedir suspensão ao fechar a tampa do notebook (Clamshell)": "Prevent suspend on lid close (Clamshell)",
+    "Não alterar": "Do not change",
     "Firmware Lenovo (BIOS / WMI)": "Lenovo Firmware (BIOS / WMI)",
+    "Parâmetros de firmware descobertos dinamicamente na BIOS.": "Firmware parameters dynamically discovered from BIOS.",
+    "Nós de BIOS descobertos dinamicamente no hardware.": "BIOS nodes dynamically discovered on hardware.",
+    "Aceleração do monitor e nós de BIOS descobertos no hardware.": "Panel overdrive and BIOS nodes discovered on hardware.",
+    "LCD Overdrive • Resposta de Painel": "LCD Overdrive • Panel Response",
+    "Aceleração de tempo de resposta do monitor liberada pela BIOS.": "Panel response time boost exposed by BIOS.",
+    "Reduz ghosting acelerando a transição cinza-para-cinza do painel.": "Reduces ghosting by accelerating gray-to-gray panel transitions.",
+    "Modo Básico ativo • Telemetria detalhada da GPU (P-State/VRAM/clocks), GPU MUX Switch, sliders Custom Lenovo, Clamshell/HDMI e ajustes BIOS/WMI disponíveis no Modo Avançado.": "Basic Mode active • Detailed GPU telemetry (P-State/VRAM/clocks), GPU MUX Switch, Lenovo Custom sliders, Clamshell/HDMI, and BIOS/WMI tweaks are available in Advanced Mode.",
+    # Automation Tab
     "Presets Personalizados (1 Clique)": "Custom Presets (1-Click)",
+    "Salve o estado atual (Perfil, Governor, Turbo, TDP e Hz) e aplique com 1 clique.": "Save current state (Profile, Governor, Turbo, TDP, and Hz) and apply in 1 click.",
+    "Nome do preset (ex: Render Silencioso, Competitivo 144Hz)": "Preset name (e.g., Quiet Render, Competitive 144Hz)",
     "Salvar Estado Atual": "Save Current State",
     "Importar": "Import",
     "Exportar": "Export",
+    "Importar Preset (.json)": "Import Preset (.json)",
+    "Importar Preset (.json) com curva de fan + TDP": "Import Preset (.json) with fan curve + TDP",
+    "Nenhum preset salvo ainda. Ajuste os controles desejados e salve acima.": "No presets saved yet. Adjust your controls and save above.",
     "Auto-Switch em Jogos & Regras por Aplicativo": "Game Auto-Switch & App Power Rules",
+    "Auto-Switch Inteligente em Jogos": "Smart Game Auto-Switch",
+    "Ajusta perfil térmico, Hz e Wi-Fi automaticamente ao abrir jogos.": "Automatically adjusts thermal profile, Hz, and Wi-Fi when launching games.",
+    "Configure comportamento automático em jogos (Steam/Heroic/Proton) e apps.": "Configure automatic behavior for games (Steam/Heroic/Proton) and apps.",
+    "Opções do Auto-Switch em Jogos": "Game Auto-Switch Options",
+    "Ativar ou desativar o Auto-Switch automático em jogos": "Enable or disable automatic game Auto-Switch",
+    "Perfil térmico ao detectar jogos (Steam, Heroic, Sober, Wine):": "Thermal profile when a game is detected (Steam, Heroic, Sober, Wine):",
+    "Elevar taxa do painel (Hz) para o máximo durante o jogo": "Raise panel refresh rate (Hz) to max while gaming",
+    "Bloquear Touchpad automaticamente enquanto um jogo estiver aberto": "Automatically lock touchpad while a game is running",
+    "Ativar Wi-Fi em Baixa Latência (Power Save OFF) durante jogos e restaurar ao fechar": "Enable Wi-Fi Low Latency (Power Save OFF) while gaming and restore on exit",
+    "Ou aplicar um Preset personalizado ao abrir jogos:": "Or apply a custom Preset when launching games:",
+    "Usar apenas perfil térmico padrão": "Use default thermal profile only",
+    "Política VRR (Adaptive Sync) ao abrir jogos:": "VRR (Adaptive Sync) policy when launching games:",
+    "Manter atual": "Keep current",
+    "Sempre ativo": "Always on",
+    "Ignorar processos no Auto-Switch:": "Ignore processes in Auto-Switch:",
+    "Nenhum processo ignorado.": "No ignored processes.",
+    "Executável (ex: blender, cs2, firefox)": "Executable (e.g., blender, cs2, firefox)",
+    "Descrição opcional (ex: Blender 3D)": "Optional description (e.g., Blender 3D)",
+    "Comando ao abrir (opcional)": "On-launch command (optional)",
+    "Comando ao fechar (opcional)": "On-exit command (optional)",
+    "Adicionar Regra": "Add Rule",
+    "Hz Máx": "Max Hz",
+    "Wi-Fi Latência": "Wi-Fi Latency",
+    "VS Code / Compilação Pesada": "VS Code / Heavy Build",
+    "Mozilla Firefox (Navegação Leve)": "Mozilla Firefox (Light Browsing)",
     "Mapeador de Teclas & Atalhos Globais": "Key Mapper & Global Shortcuts",
+    "Clique no botão do atalho, pressione a tecla física desejada (Copilot/F8, F24) e ative o interruptor.": "Click a shortcut button, press the physical key (Copilot/F8, F24), and toggle it on.",
+    "Tecla Copilot (F8 / F23), teclas especiais (F24) e atalhos globais do sistema": "Copilot key (F8 / F23), extra keys (F24), and global system shortcuts",
+    "Tecla Copilot (F8 / Meta+Shift+F23)": "Copilot Key (F8 / Meta+Shift+F23)",
+    "Tecla Especial / Extra (F24)": "Special / Extra Key (F24)",
+    "Atalho Rápido Eco-Mode (Ctrl+Alt+E)": "Eco-Mode Quick Shortcut (Ctrl+Alt+E)",
+    "Taxa de Atualização de Tela (Fn+R / Alt+R)": "Display Refresh Rate (Fn+R / Alt+R)",
+    "Restaurar": "Restore",
+    "Restaurar atalhos de fábrica": "Restore default shortcuts",
+    "Clique e pressione qualquer tecla física ou atalho (ex: Copilot/F8, F24, Ctrl+Alt+E). Esc cancela.": "Click and press any physical key or shortcut (e.g., Copilot/F8, F24, Ctrl+Alt+E). Esc cancels.",
+    "Pressione tecla...": "Press key...",
+    "Sem acesso de leitura a /dev/input/event*. Repare as Regras UDEV na aba Config. & Sistema para ativar atalhos globais.": "No read access to /dev/input/event*. Repair UDEV Rules in Settings & System to enable global shortcuts.",
+    "Alternar Modo Térmico (Ciclo com OSD)": "Cycle Thermal Mode (with OSD)",
+    "Ativar / Desativar Desempenho Máximo (Max-Power)": "Toggle Max-Power Mode",
+    "Ativar / Desativar Modo Desempenho (Performance)": "Toggle Performance Mode",
+    "Ativar / Desativar Modo Viagem (Eco-Mode)": "Toggle Travel Mode (Eco-Mode)",
+    "Abrir / Minimizar Janela do Ducksvantage": "Show / Hide Ducksvantage Window",
+    "Ativar / Desativar Conservação da Bateria (80%)": "Toggle Battery Conservation (80%)",
+    "Alternar Taxa de Atualização de Tela (Fn+R)": "Toggle Display Refresh Rate (Fn+R)",
+    "Silenciar / Ativar Microfone": "Mute / Unmute Microphone",
+    "Executar Comando ou Script Personalizado": "Run Custom Command or Script",
+    "Comando ou script (ex: /usr/bin/konsole ou ~/.local/bin/script.sh)": "Command or script (e.g., /usr/bin/konsole or ~/.local/bin/script.sh)",
+    "Gatilhos Automáticos (Bateria Baixa & Horário Silencioso)": "Automatic Triggers (Low Battery & Quiet Hours)",
+    "Ativar Modo Viagem automaticamente na bateria abaixo de:": "Auto-enable Travel Mode on battery below:",
+    "Horário Silencioso (forçar modo Silencioso automaticamente):": "Quiet Hours (force Quiet mode automatically):",
+    "De:": "From:",
+    "Até:": "To:",
+    "Apagar RGB": "RGB Off",
     "Histórico de Sessões de Jogo": "Game Session History",
+    "Registro persistente de duração, temperaturas de pico e consumo médio por partida.": "Persistent log of duration, peak temperatures, and average power per session.",
+    "0 SESSÕES": "0 SESSIONS",
+    "Nenhuma sessão registrada ainda. Jogue com o Auto-Switch ativo para gravar métricas.": "No sessions recorded yet. Play with Game Auto-Switch enabled to record metrics.",
+    "Formato de horário inválido (use HH:MM, ex.: 23:00 e 07:00). Valor anterior mantido.": "Invalid time format (use HH:MM, e.g. 23:00 and 07:00). Previous value kept.",
+    "Modo Básico ativo • Regras por aplicativo, políticas VRR em jogos, lista de exclusões, histórico de sessões, exportar/importar JSON e scripts customizados disponíveis no Modo Avançado.": "Basic Mode active • App rules, game VRR policies, ignore list, session history, JSON import/export, and custom scripts are available in Advanced Mode.",
     "Limpar": "Clear",
     "Testar": "Test",
     "Remover": "Remove",
-    "Modo de Conservação (Limite de 80%)": "Conservation Mode (~80% Limit)",
-    "Carregar até 100% Só Hoje (Carga Única)": "Charge to 100% Today Only (One-Time)",
-    "Carregamento Rápido (Rapid Charge)": "Rapid Charge",
-    "Saúde e Diagnóstico da Bateria": "Battery Health & Diagnostics",
-    "Histórico de Saúde da Bateria": "Battery Health History",
-    "Rede & Economia de Energia": "Network & Power Saving",
-    "Baixa Latência no Wi-Fi (Modo Jogos Online)": "Wi-Fi Low Latency (Online Gaming)",
-    "Bloqueio de Wake-on-USB na Suspensão (Modo Mochila)": "Block Wake-on-USB on Suspend (Backpack Mode)",
-    "Alertas de Carga e Temperatura": "Charge & Thermal Alerts",
-    "Testar Notificação": "Test Notification",
-    "Quem Está Acordando a GPU NVIDIA?": "What Is Waking the NVIDIA GPU?",
-    "Liberar GPU p/ Economia": "Release GPU to Sleep",
-    "Central de Verificação & Reparo Rápido": "Verification & Quick Repair Center",
-    "Verificação do Sistema": "System Check",
-    "Verificar Sistema Agora": "Run System Check",
-    "Verificação para Jogos (FPS Baixo / Crash)": "Gaming Check (Low FPS / Crashes)",
-    "Verificar Jogos Agora": "Run Gaming Check",
-    "Corrigir Tudo (1 Clique)": "Fix All (1-Click)",
-    "Copiar Comando": "Copy Command",
-    "Iluminação RGB do Teclado • 4 Zonas Lenovo": "4-Zone Keyboard RGB Lighting",
-    "Efeito de Iluminação:": "Lighting Effect:",
-    "Cores das 4 Zonas Físicas do Teclado (Esquerda → NumPad)": "4 Physical Zone Colors (Left → NumPad)",
-    "Aplicar no Teclado": "Apply to Keyboard",
-    "Escolher Cor": "Pick Color",
-    "Configurar Acesso Sem Senha": "Setup Passwordless Access",
-    "Atualizar Permissões": "Update Permissions",
-    "Manter sempre acordada:": "Keep always awake:",
     "Atalhos, Presets & Horários": "Hotkeys, Presets & Schedules",
     "Jogos & Regras": "Games & Rules",
     "Auto-Switch Jogos": "Game Auto-Switch",
+    # Battery Tab
+    "Modo de Conservação (Limite de 80%)": "Conservation Mode (~80% Limit)",
+    "ATIVO • Limite de proteção (~80%) habilitado no chip EC.": "ACTIVE • ~80% protection limit enabled on EC chip.",
+    "DESATIVADO • Carregamento completo até 100%.": "DISABLED • Full charge up to 100%.",
+    "Suspende o carregamento entre 75% e 80% para preservar a vida útil das células.": "Stops charging between 75% and 80% to preserve battery cell lifespan.",
+    "Carregar até 100% Só Hoje (Carga Única)": "Charge to 100% Today Only (One-Time)",
+    "Libera 100% temporariamente e reativa a Conservação 80% automaticamente depois.": "Temporarily allows 100% charge and re-enables 80% Conservation afterwards.",
+    "Carga 100% Única": "One-Time 100% Charge",
+    "Cancelar Carga 100%": "Cancel 100% Charge",
+    "Ao atingir 100%": "On reaching 100%",
+    "Carregamento Rápido (Rapid Charge)": "Rapid Charge",
+    "ATIVO • Carregamento Rápido habilitado.": "ACTIVE • Rapid Charge enabled.",
+    "DESATIVADO • Velocidade de carga padrão.": "DISABLED • Standard charging speed.",
+    "Eleva a taxa de carregamento até 100% (mutuamente exclusivo com o Modo de Conservação).": "Increases charging rate to 100% (mutually exclusive with Conservation Mode).",
+    "Saúde e Diagnóstico da Bateria": "Battery Health & Diagnostics",
+    "Carga da Bateria": "Battery Charge",
+    "CONSERVAÇÃO / AC (NOT CHARGING)": "CONSERVATION / AC (NOT CHARGING)",
+    "CARGA COMPLETA (FULL)": "FULLY CHARGED (FULL)",
+    "CARREGANDO (CHARGING)": "CHARGING",
+    "Saúde da Bateria (Full vs Design)": "Battery Health (Full vs Design)",
+    "Ciclos de Carga & Química": "Charge Cycles & Chemistry",
+    "Taxa / Autonomia Estimada": "Rate / Estimated Runtime",
+    "Tensão Atual (Voltage)": "Current Voltage",
+    "Energia Atual / Capacidade Cheia": "Current Energy / Full Capacity",
+    "Capacidade de Fábrica (Design)": "Factory Capacity (Design)",
+    "Leitura direta via /sys/class/power_supply/BAT*": "Direct read via /sys/class/power_supply/BAT*",
+    "Battery Health Historian: energy_full_design vs energy_full em Wh": "Battery Health Historian: energy_full_design vs energy_full in Wh",
+    "Histórico de Saúde da Bateria": "Battery Health History",
+    "Evolução da capacidade máxima real comparada à capacidade original de fábrica.": "Trend of actual full capacity compared to original factory design capacity.",
+    "Sem dados históricos de bateria disponíveis.": "No battery history data available.",
+    "● Medição Real": "● Measured",
+    "● 1ª Leitura Real (histórico cresce por dia)": "● 1st Measured Point (grows daily)",
+    "Células de Lítio em estado ideal. Mantenha o Modo de Conservação (80%) ativo na tomada.": "Lithium cells in ideal condition. Keep Conservation Mode (80%) enabled on AC.",
+    "Ative o Modo de Conservação para reduzir desgaste": "Enable Conservation Mode to reduce wear",
+    "Proteção ~80% Ativa": "~80% Protection Active",
+    "Alertas de Carga e Temperatura": "Charge & Thermal Alerts",
+    "Avisar ao Atingir 80% de Carga (Modo de Conservação)": "Notify at 80% Charge (Conservation Mode)",
+    "Envia alerta nativo quando a carga estaciona em 80% na tomada.": "Sends a native notification when charge pauses at 80% on AC.",
+    "Testar Notificação": "Test Notification",
+    "Rede & Economia de Energia": "Network & Power Saving",
+    "Otimize o Wi-Fi para jogos online sem travamentos ou reduza consumo de rede.": "Optimize Wi-Fi for low-jitter online gaming or reduce power usage.",
+    "Baixa Latência no Wi-Fi (Modo Jogos Online)": "Wi-Fi Low Latency (Online Gaming)",
+    "Mantém o Wi-Fi ativo sem micro-suspensões para evitar oscilações de ping em partidas.": "Keeps Wi-Fi awake without micro-sleeps to avoid ping spikes in games.",
+    "Bloqueio de Wake-on-USB na Suspensão (Modo Mochila)": "Block Wake-on-USB on Suspend (Backpack Mode)",
+    "Impede que receptores wireless 2.4 GHz (mouse/teclado USB) acordem o notebook fechado.": "Prevents 2.4 GHz USB receivers (mouse/keyboard) from waking the laptop in a bag.",
+    "Quem Está Acordando a GPU NVIDIA?": "What Is Waking the NVIDIA GPU?",
+    "Apps segurando a placa dedicada fora do modo econômico D3cold consomem bateria extra.": "Apps keeping the dedicated GPU out of D3cold sleep drain extra battery.",
+    "GPU dedicada ativa sem apps de usuário bloqueando (compositor/PCIe).": "Dedicated GPU active with no user apps blocking sleep (compositor/PCIe).",
+    "Liberar GPU p/ Economia": "Release GPU to Sleep",
+    "Confirmar Encerramento de Aplicativos": "Confirm Closing Applications",
+    "Economia GPU NVIDIA": "NVIDIA GPU Power Saving",
+    "Na Bateria": "On Battery",
+    "Tomada AC": "AC Power",
+    "Sistema/Display": "System/Display",
+    "Recurso não disponível neste modelo Lenovo.": "Feature not available on this Lenovo model.",
     "Carga & Saúde": "Charge & Health",
     "Rede, Wi-Fi & Mochila": "Network, Wi-Fi & Backpack",
+    "Modo Básico ativo • Métricas elétricas em Volts/Wh, desgaste detalhado por ciclo e seletor de prazo da Carga 100% Única disponíveis no Modo Avançado.": "Basic Mode active • Electrical Volts/Wh metrics, per-cycle wear details, and One-Time 100% duration selector are available in Advanced Mode.",
+    # Diagnostics Tab
+    "Central de Verificação & Reparo Rápido": "Verification & Quick Repair Center",
+    "Notou lentidão, placa de vídeo travada em baixa potência (20W), queda de FPS ou jogo fechando? Escolha uma verificação abaixo para descobrir a causa e corrigir automaticamente.": "Noticing slowdowns, GPU stuck at low power (20W), FPS drops, or game crashes? Run a check below to identify the cause and fix it automatically.",
+    "Verificação do Sistema": "System Check",
+    "Checa trava de 20W na GPU NVIDIA, serviço nvidia-powerd, limites de energia da CPU (TDP/MMIO), sincronização com GNOME/KDE, temperaturas e permissões de hardware.": "Checks NVIDIA 20W cap, nvidia-powerd service, CPU power limits (TDP/MMIO), GNOME/KDE sync, temperatures, and hardware permissions.",
+    "Verificar Sistema Agora": "Run System Check",
+    "Verificação para Jogos (FPS Baixo / Crash)": "Gaming Check (Low FPS / Crashes)",
+    "Verificação de Jogos": "Gaming Check",
+    "Verifica se o jogo está usando a placa NVIDIA certa, trava de 20W, carregador, perfil de energia, superaquecimento, falta de RAM/VRAM, driver Vulkan e erros recentes de fechamento.": "Checks NVIDIA GPU selection, 20W cap, charger, power profile, overheating, low RAM/VRAM, Vulkan driver, and recent crash logs.",
+    "Verificar Jogos Agora": "Run Gaming Check",
+    "Clique em uma das opções acima para iniciar a verificação.": "Click one of the options above to start the check.",
+    "Executando verificação de sistema em segundo plano...": "Running system check in background...",
+    "Executando verificação para jogos em segundo plano...": "Running gaming check in background...",
+    "Aplicando reparo no sistema...": "Applying system repair...",
+    "Aplicando todos os reparos disponíveis...": "Applying all available repairs...",
+    "Corrigir": "Fix",
+    "Corrigir Tudo (1 Clique)": "Fix All (1-Click)",
+    "Dica para Jogos na Steam (Forçar Placa Dedicada NVIDIA)": "Steam Gaming Tip (Force Dedicated NVIDIA GPU)",
+    "Na Steam: clique direito no jogo → Propriedades → Opções de Inicialização → cole o comando abaixo:": "In Steam: right-click the game → Properties → Launch Options → paste the command below:",
+    "Copiar Comando": "Copy Command",
+    "Comando NVIDIA copiado! Cole em: Steam → Clique direito no jogo → Propriedades → Opções de Inicialização.": "NVIDIA command copied! Paste into: Steam → Right-click game → Properties → Launch Options.",
+    # Lighting Tab
+    "Iluminação RGB do Teclado • 4 Zonas Lenovo": "4-Zone Keyboard RGB Lighting",
+    "Ajuste efeitos, brilho, velocidade e cores independentes das 4 zonas físicas do teclado.": "Adjust effects, brightness, speed, and independent colors for the 4 physical keyboard zones.",
+    "Efeito de Iluminação:": "Lighting Effect:",
+    "Cor Estática por Zona": "Static Color per Zone",
+    "Respiração Suave (Breath)": "Soft Breathing (Breath)",
+    "Onda RGB Dinâmica (Wave)": "Dynamic RGB Wave",
+    "Transição Arco-Íris (Smooth)": "Rainbow Smooth Transition",
+    "Iluminação Desligada (Off)": "Lighting Off",
+    "Cores das 4 Zonas Físicas do Teclado (Esquerda → NumPad)": "4 Physical Zone Colors (Left → NumPad)",
+    "Aplicar no Teclado": "Apply to Keyboard",
+    "Escolher Cor": "Pick Color",
+    "Escolher Cor do Teclado": "Pick Keyboard Color",
+    "Escolhe uma cor personalizada para todo o teclado.": "Pick a custom color for the entire keyboard.",
+    "Sincronizar cor com Perfil Térmico (Fn+Q)": "Sync color with Thermal Profile (Fn+Q)",
+    "Apagar na bateria": "Turn off on battery",
+    "Apagar": "Turn Off",
+    "Modo Básico ativo • Escolha qualquer cor pelo botão 'Escolher Cor' ou ative o Modo Avançado para velocidade e 4 zonas independentes.": "Basic Mode active • Pick any color using 'Pick Color', or enable Advanced Mode for speed and 4 independent zones.",
+    "Configurar Acesso Sem Senha": "Setup Passwordless Access",
+    "Atualizar Permissões": "Update Permissions",
     "Fechar": "Close",
     "Abrir no GitHub": "Open on GitHub",
 }
+
+_STATE_TOKENS = {
+    "Ativa": "Active",
+    "Repouso": "Idle",
+    "Integrada": "Integrated",
+    "Automático": "Automatic",
+    "Automática (EC)": "Automatic (EC)",
+    "Automático (EC)": "Automatic (EC)",
+    "Mais Frio (WMI)": "Cooler (WMI)",
+    "Turbo Máximo": "Max Turbo",
+    "Silencioso": "Quiet",
+    "Equilibrado": "Balanced",
+    "Desempenho": "Performance",
+    "SAUDÁVEL": "HEALTHY",
+    "EXCELENTE": "EXCELLENT",
+    "BOM": "GOOD",
+    "DESGASTADO": "WORN",
+    "CRÍTICO": "CRITICAL",
+    "Proteção ~80% Ativa": "~80% Protection Active",
+    "Ao atingir 100%": "On reaching 100%",
+}
+
+def _tr_token(tok: str) -> str:
+    t = tok.strip()
+    if t in _STATE_TOKENS:
+        return _STATE_TOKENS[t]
+    if t in EN_US:
+        return EN_US[t]
+    m_h = re.fullmatch(r"Por (\d+) horas?", t)
+    if m_h:
+        return f"For {m_h.group(1)} hours"
+    return t
+
+def _tr_profile_list(csv_txt: str) -> str:
+    return ", ".join(_tr_token(p) for p in csv_txt.split(","))
+
+_EN_PATTERNS = [
+    (re.compile(r"^Picos: (.+)/Repouso$"), lambda m: f"Peaks: {m.group(1)}/Idle"),
+    (re.compile(r"^Picos: (.+)/(.+)°C$"), lambda m: f"Peaks: {m.group(1)}/{m.group(2)}°C"),
+    (re.compile(r"^(.+) GB total$"), lambda m: f"{m.group(1)} GB total"),
+    (re.compile(r"^Suspensa • (.+)W$"), lambda m: f"Suspended • {m.group(1)}W"),
+    (re.compile(r"^(\d+) RPM \(Ativa\)$"), lambda m: f"{m.group(1)} RPM (Active)"),
+    (re.compile(r"^(\d+) RPM \(Repouso\)$"), lambda m: f"{m.group(1)} RPM (Idle)"),
+    (re.compile(r"^(.+) • Estado (.+)$"), lambda m: f"{m.group(1)} • State {_tr_token(m.group(2))}"),
+    (re.compile(r"^Pressione Fn \+ Q no teclado ou clique aqui para alternar entre: (.+)\.$"),
+     lambda m: f"Press Fn + Q or click here to cycle between: {_tr_profile_list(m.group(1))}."),
+    (re.compile(r"^Sem throttling ativo \(Eventos acumulados desde o boot: (\d+)\)$"),
+     lambda m: f"No active throttling (Cumulative events since boot: {m.group(1)})"),
+    (re.compile(r"^Placa Gráfica • (.+)$"), lambda m: f"Graphics Card • {m.group(1)}"),
+    (re.compile(r"^Automático \((\d+) Hz\)$"), lambda m: f"Automatic ({m.group(1)} Hz)"),
+    (re.compile(r"^GPU ativa \((.+)°C • (.+) • uso (.+)%\)\. No Modo Avançado você vê clocks, P-State e memória VRAM\.$"),
+     lambda m: f"GPU active ({m.group(1)}°C • {m.group(2)} • {m.group(3)}% load). In Advanced Mode you can view clocks, P-State, and VRAM."),
+    (re.compile(r"^Brilho: (.+) / (.+)$"), lambda m: f"Brightness: {m.group(1)} / {m.group(2)}"),
+    (re.compile(r"^Controlador de iluminação: (.+)$"), lambda m: f"Lighting controller: {m.group(1)}"),
+    (re.compile(r"^Cor da Zona (\d+)$"), lambda m: f"Zone {m.group(1)} Color"),
+    (re.compile(r"^Zona (\d+)\n(.+)$"), lambda m: f"Zone {m.group(1)}\n{m.group(2)}"),
+    (re.compile(r"^(\d+) SESSÕES$"), lambda m: f"{m.group(1)} SESSIONS"),
+    (re.compile(r"^(\d+) SESSÃO$"), lambda m: f"{m.group(1)} SESSION"),
+    (re.compile(r"^ATIVO: (.+)$"), lambda m: f"ACTIVE: {m.group(1)}"),
+    (re.compile(r"^Exportar Preset '(.+)'$"), lambda m: f"Export Preset '{m.group(1)}'"),
+    (re.compile(r"^Por (\d+) horas?$"), lambda m: f"For {m.group(1)} hours"),
+    (re.compile(r"^(.+) • Saúde: (\d+)% \((.+)\) • (.+)$"),
+     lambda m: f"{m.group(1)} • Health: {m.group(2)}% ({_tr_token(m.group(3))}) • {m.group(4)}"),
+    (re.compile(r"^(\d+)% • (SAUDÁVEL|EXCELENTE|BOM|DESGASTADO|CRÍTICO)$"),
+     lambda m: f"{m.group(1)}% • {_tr_token(m.group(2))}"),
+    (re.compile(r"^Saúde: (.+)%$"), lambda m: f"Health: {m.group(1)}%"),
+    (re.compile(r"^Limite Máximo de Carga: (\d+)%$"), lambda m: f"Max Charge Limit: {m.group(1)}%"),
+    (re.compile(r"^(.+) W • Estável na tomada AC$"), lambda m: f"{m.group(1)} W • Steady on AC power"),
+    (re.compile(r"^Retenção Química: (.+)% \((.+) Wh de (.+) Wh\)\s*•\s*Desgaste Médio: (.+)% por ciclo \((\d+) ciclos\)\s*•\s*(.+)$"),
+     lambda m: f"Cell Retention: {m.group(1)}% ({m.group(2)} Wh of {m.group(3)} Wh)  •  Avg Wear: {m.group(4)}% per cycle ({m.group(5)} cycles)  •  {_tr_token(m.group(6))}"),
+    (re.compile(r"^CICLO DE VIDA: (.+)$"), lambda m: f"LIFESPAN: {_tr_token(m.group(1))}"),
+    (re.compile(r"^ECONOMIA WI-FI \((.+)\)$"), lambda m: f"WI-FI POWER SAVE ({m.group(1)})"),
+    (re.compile(r"^BAIXA LATÊNCIA \((.+)\)$"), lambda m: f"LOW LATENCY ({m.group(1)})"),
+    (re.compile(r"^Alerta Térmico da Bateria em Jogos: (\d+)°C \(Atual: (.+)°C\)$"),
+     lambda m: f"Battery Thermal Alert in Games: {m.group(1)}°C (Current: {m.group(2)}°C)"),
+    (re.compile(r"^Critério atual: (.+) • Libera 100% hoje e reativa a Conservação 80% automaticamente\.$"),
+     lambda m: f"Current rule: {_tr_token(m.group(1))} • Allows 100% today and re-enables 80% Conservation automatically."),
+    (re.compile(r"^Capacidade de Fábrica \(Design\): (.+) Wh \(100%\)$"),
+     lambda m: f"Factory Capacity (Design): {m.group(1)} Wh (100%)"),
+    (re.compile(r"^(.+)\nCiclo (\d+)$"), lambda m: f"{m.group(1)}\nCycle {m.group(2)}"),
+    (re.compile(r"^Ventoinha EC: (.+) • (.+)$"), lambda m: f"EC Fan: {_tr_token(m.group(1))} • {m.group(2)}"),
+    (re.compile(r"^Velocidade Manual: (\d+)% • Atual: -- RPM$"), lambda m: f"Manual Speed: {m.group(1)}% • Current: -- RPM"),
+    (re.compile(r"^Velocidade Manual: (\d+)% • Atual: (.+)$"), lambda m: f"Manual Speed: {m.group(1)}% • Current: {m.group(2)}"),
+    (re.compile(r"^Alvo CPU: (\d+)°C$"), lambda m: f"CPU Target: {m.group(1)}°C"),
+    (re.compile(r"^Alvo GPU: (\d+)°C$"), lambda m: f"GPU Target: {m.group(1)}°C"),
+    (re.compile(r"^PL1 • Potência Sustentada: (\d+) W$"), lambda m: f"PL1 • Sustained Power: {m.group(1)} W"),
+    (re.compile(r"^PL2 • Potência de Pico: (\d+) W$"), lambda m: f"PL2 • Peak Power: {m.group(1)} W"),
+    (re.compile(r"^EC ATIVO • (.+)°C$"), lambda m: f"EC ACTIVE • {m.group(1)}°C"),
+    (re.compile(r"^Undervolt Dinâmico • (.+)$"), lambda m: f"Dynamic Undervolt • {m.group(1)}"),
+    (re.compile(r"^Offset Núcleos \(Core\): (.+) mV$"), lambda m: f"Core Offset: {m.group(1)} mV"),
+    (re.compile(r"^Boost Dinâmico WMI GPU: \+(.+) W$"), lambda m: f"GPU WMI Dynamic Boost: +{m.group(1)} W"),
+    (re.compile(r"^Offsets salvos da última sessão \((.+) / (.+) mV\) ainda não aplicados no hardware — clique em 'Aplicar Offsets' para ativar nesta sessão\.$"),
+     lambda m: f"Saved offsets from last session ({m.group(1)} / {m.group(2)} mV) not yet applied — click 'Apply Offsets' to enable for this session."),
+    (re.compile(r"^Teste de Estabilidade \((\d+)s\): confirme abaixo ou as tensões voltarão para 0 mV\.$"),
+     lambda m: f"Stability Test ({m.group(1)}s): confirm below or voltages will reset to 0 mV."),
+    (re.compile(r"^Corrigir Tudo \((\d+)\)$"), lambda m: f"Fix All ({m.group(1)})"),
+    (re.compile(r"^ • Jogo detectado: (.+)$"), lambda m: f" • Detected game: {m.group(1)}"),
+    (re.compile(r"^Taxa de Atualização: (\d+) Hz$"), lambda m: f"Refresh Rate: {m.group(1)} Hz"),
+    (re.compile(r"^Perfil: (.+)$"), lambda m: f"Profile: {_tr_token(m.group(1))}"),
+    (re.compile(r"^Modo: (.+)$"), lambda m: f"Mode: {_tr_token(m.group(1))}"),
+    (re.compile(r"^Tema aplicado: (.+)$"), lambda m: f"Theme applied: {m.group(1)}"),
+    (re.compile(r"^Posição: (.+) • (.+) ms$"), lambda m: f"Position: {m.group(1)} • {m.group(2)} ms"),
+    (re.compile(r"^Jogo Detectado: (.+)$"), lambda m: f"Game Detected: {m.group(1)}"),
+    (re.compile(r"^Auto-Switch Ativado • (.+)$"), lambda m: f"Auto-Switch Enabled • {m.group(1)}"),
+    (re.compile(r"^Perfil Aplicado Automaticamente • (.+)$"), lambda m: f"Profile Applied Automatically • {m.group(1)}"),
+    (re.compile(r"^Pós-suspensão reaplicado: (.+)$"), lambda m: f"Post-resume reapplied: {m.group(1)}"),
+    (re.compile(r"^Bateria em (.+)% \(<= (.+)%\)$"), lambda m: f"Battery at {m.group(1)}% (<= {m.group(2)}%)"),
+    (re.compile(r"^JOGO ATIVO: (.+)$"), lambda m: f"ACTIVE GAME: {m.group(1)}"),
+    (re.compile(r"^(\d+) amostras exportadas para (.+)\.$"), lambda m: f"{m.group(1)} samples exported to {m.group(2)}."),
+    (re.compile(r"^Erro ao salvar CSV: (.+)$"), lambda m: f"Failed to save CSV: {m.group(1)}"),
+    (re.compile(r"^Operação Atual: (.+)°C -> (\d+)% PWM \(~(\d+) RPM\)$"),
+     lambda m: f"Current Point: {m.group(1)}°C -> {m.group(2)}% PWM (~{m.group(3)} RPM)"),
+    (re.compile(r"^Ventoinha: (\d+) RPM \((.+)°C\)$"), lambda m: f"Fan: {m.group(1)} RPM ({m.group(2)}°C)"),
+    (re.compile(r"^Ventoinha 2: (\d+) RPM \((.+)°C\)$"), lambda m: f"Fan 2: {m.group(1)} RPM ({m.group(2)}°C)"),
+    (re.compile(r"^• Bateria: (.+)$"), lambda m: f"• Battery: {m.group(1)}"),
+    (re.compile(r"^• Perfil: (.+)$"), lambda m: f"• Profile: {_tr_token(m.group(1))}"),
+    (re.compile(r"^• Tela: (.+) Hz$"), lambda m: f"• Display: {m.group(1)} Hz"),
+    (re.compile(r"^• Jogo/App: (.+)$"), lambda m: f"• Game/App: {m.group(1)}"),
+    (re.compile(r"^• CPU: (.+)°C \| (.+): Repouso$"), lambda m: f"• CPU: {m.group(1)}°C | {m.group(2)}: Idle"),
+    (re.compile(r"^O modo de GPU foi configurado para '(.+)'\.\n\nPara concluir a ativação no Linux, reinicie o computador ou a sessão gráfica\.$"),
+     lambda m: f"GPU mode has been set to '{m.group(1)}'.\n\nReboot your computer or restart the graphical session to finish activating."),
+]
+
+
+def _translate_en(text: str) -> str:
+    if not text:
+        return text
+    hit = EN_US.get(text)
+    if hit is not None:
+        return hit
+    for rx, repl in _EN_PATTERNS:
+        m = rx.match(text)
+        if m:
+            return repl(m)
+    return text
 
 
 def set_language(lang: str) -> str:
@@ -190,57 +761,79 @@ def get_language() -> str:
 
 
 def tr(text: str) -> str:
-    """Traduz texto estático ou conhecido quando o idioma ativo for en_US."""
+    """Traduz texto estático ou dinâmico quando o idioma ativo for en_US."""
     if _CURRENT_LANG != "en_US" or not text:
         return text
-    return EN_US.get(text, text)
+    return _translate_en(text)
 
 
 def _apply_one_text(obj, getter_name: str, setter_name: str, prop_name: str) -> None:
     cur = getattr(obj, getter_name)()
     src = obj.property(prop_name)
-    if src is None:
-        if cur not in EN_US:
+    last = obj.property(prop_name + "_last")
+    if src is None or (last is not None and cur != last and cur != src):
+        if _translate_en(cur) == cur:
+            if src is not None:
+                obj.setProperty(prop_name, None)
+                obj.setProperty(prop_name + "_last", None)
             return
         src = cur
         obj.setProperty(prop_name, src)
-    target = tr(src) if _CURRENT_LANG == "en_US" else src
+    target = _translate_en(src) if _CURRENT_LANG == "en_US" else src
     if target != cur:
         getattr(obj, setter_name)(target)
+    obj.setProperty(prop_name + "_last", target)
+
+
+def _apply_menu_recursive(menu: QMenu) -> None:
+    for act in menu.actions():
+        _apply_one_text(act, "text", "setText", "_dv_src_text")
+        sub = act.menu()
+        if sub is not None:
+            _apply_menu_recursive(sub)
 
 
 def apply_widget_translations(root: QWidget) -> None:
-    """Aplica ou restaura traduções em toda a árvore Qt de forma reversível."""
+    """Aplica ou restaura traduções em toda a árvore Qt de forma reversível e segura para texto dinâmico."""
     if root is None:
+        return
+    if isinstance(root, QMenu):
+        _apply_menu_recursive(root)
         return
     for cls in (QLabel, QPushButton):
         for w in root.findChildren(cls):
             _apply_one_text(w, "text", "setText", "_dv_src_text")
+    for le in root.findChildren(QLineEdit):
+        _apply_one_text(le, "placeholderText", "setPlaceholderText", "_dv_src_ph")
     for w in root.findChildren(QWidget):
         tip = w.toolTip()
-        src_tip = w.property("_dv_src_tip")
-        if src_tip is None:
-            if tip and tip in EN_US:
-                w.setProperty("_dv_src_tip", tip)
-                src_tip = tip
-            else:
-                continue
-        target_tip = tr(src_tip) if _CURRENT_LANG == "en_US" else src_tip
-        if target_tip != tip:
-            w.setToolTip(target_tip)
+        if tip or w.property("_dv_src_tip") is not None:
+            _apply_one_text(w, "toolTip", "setToolTip", "_dv_src_tip")
     for act in root.findChildren(QAction):
         _apply_one_text(act, "text", "setText", "_dv_src_text")
+    for m in root.findChildren(QMenu):
+        _apply_menu_recursive(m)
     for cb in root.findChildren(QComboBox):
+        items = [cb.itemText(i) for i in range(cb.count())]
         src_list = cb.property("_dv_src_items")
-        if not isinstance(src_list, list) or len(src_list) != cb.count():
-            items = [cb.itemText(i) for i in range(cb.count())]
-            if not any(t in EN_US for t in items):
+        last_list = cb.property("_dv_last_items")
+        if (
+            not isinstance(src_list, list)
+            or len(src_list) != len(items)
+            or (
+                isinstance(last_list, list)
+                and len(last_list) == len(items)
+                and any(c != la and c != s for c, la, s in zip(items, last_list, src_list))
+            )
+        ):
+            if not any(_translate_en(t) != t for t in items):
                 continue
             src_list = items
             cb.setProperty("_dv_src_items", src_list)
+        new_last = []
         for idx, orig in enumerate(src_list):
-            if orig not in EN_US:
-                continue
-            target = tr(orig) if _CURRENT_LANG == "en_US" else orig
+            target = _translate_en(orig) if _CURRENT_LANG == "en_US" else orig
+            new_last.append(target)
             if cb.itemText(idx) != target:
                 cb.setItemText(idx, target)
+        cb.setProperty("_dv_last_items", new_last)

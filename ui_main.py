@@ -21,7 +21,7 @@ from core.qt_compat import (
     QSystemTrayIcon, QFileDialog, QDialog
 )
 from core.backend import HardwareBackend
-from core.i18n import set_language, apply_widget_translations, tr
+from core.i18n import set_language, get_language, apply_widget_translations, tr
 from core.key_mapper import is_valid_shortcut
 from core.dbus_service import DucksvantageDBusService
 from ui.theme_tokens import ThemeTokens, apply_theme, render_stylesheet
@@ -1357,6 +1357,10 @@ class MainWindow(QMainWindow):
 
         self._update_header_profile_pill()
         self.tray_manager.update_tray_state()
+        if get_language() == "en_US":
+            apply_widget_translations(self)
+            if getattr(self.tray_manager, "menu", None):
+                apply_widget_translations(self.tray_manager.menu)
 
     def _update_header_profile_pill(self):
         self.header_eco_pill.setVisible(bool(self.backend.features.eco_travel and self.backend.get_eco_travel_mode()))

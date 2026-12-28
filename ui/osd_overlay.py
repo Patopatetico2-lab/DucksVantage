@@ -17,6 +17,7 @@ from core.qt_compat import (
     QPainter, QColor, QPen, QBrush, QRectF
 )
 from ui.theme_tokens import ThemeTokens
+from core.i18n import tr
 
 ICON_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "icons")
 
@@ -313,9 +314,9 @@ class VantageOSDOverlay(QWidget):
         if not self.enabled:
             return
         self._accent_color = accent_color
-        self.title_label.setText(title)
+        self.title_label.setText(tr(title))
         self.title_label.setStyleSheet(f"color: {accent_color}; background: transparent; border: none;")
-        self.subtitle_label.setText(subtitle)
+        self.subtitle_label.setText(tr(subtitle))
 
         # No GNOME Wayland, janelas Tool não aceitam posicionamento (move) e podem atrapalhar menus/foco.
         # Usa notificação nativa leve e substituível (x-canonical-private-synchronous) quando notify-send existe.

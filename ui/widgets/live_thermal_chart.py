@@ -7,6 +7,7 @@ from core.qt_compat import (
     QWidget, QPainter, QColor, QPen, QBrush, QLinearGradient, QPainterPath, QPointF, Qt, QFont
 )
 from ui.theme_tokens import ThemeTokens
+from core.i18n import tr
 
 
 class LiveThermalChart(QWidget):
@@ -87,9 +88,9 @@ class LiveThermalChart(QWidget):
                     pw = self.power_samples[idx] if idx < len(self.power_samples) else 0.0
                     rpm = self.rpm_samples[idx] if idx < len(self.rpm_samples) else 0
                     writer.writerow([ts, round(cpu_t, 1), round(gpu_t, 1), round(pw, 1), int(rpm)])
-            return True, f"{len(self.cpu_samples)} amostras exportadas para {dst_path}."
+            return True, tr(f"{len(self.cpu_samples)} amostras exportadas para {dst_path}.")
         except OSError as e:
-            return False, f"Erro ao salvar CSV: {e}"
+            return False, tr(f"Erro ao salvar CSV: {e}")
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -118,7 +119,7 @@ class LiveThermalChart(QWidget):
             y_min, y_max = 0.0, max(4000.0, ((int(max_r // 1000) + 1) * 1000.0))
             ticks = [(y_max * frac, f"{y_max * frac / 1000:.1f}k", False) for frac in (0.25, 0.5, 0.75, 1.0)]
             series = (([float(v) for v in self.rpm_samples], ThemeTokens.STATUS_GREEN, 2.0, 44),)
-            legends = ((ThemeTokens.STATUS_GREEN, "— Ventoinha RPM"),)
+            legends = ((ThemeTokens.STATUS_GREEN, tr("— Ventoinha RPM")),)
         else:
             y_min, y_max = 30.0, 105.0
             ticks = [(float(d), f"{d}°", d == 90) for d in (40, 60, 80, 90)]
