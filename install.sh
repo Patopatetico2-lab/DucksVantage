@@ -45,22 +45,23 @@ echo "====================================================================="
 
 # 1. Detectar Gerenciador de Pacotes da Distribuição e Instalar Dependências
 install_dependencies() {
-    echo "[1/5] Verificando dependências do sistema (Python3, PyQt6, psutil, pynvml)..."
+    echo "[1/5] Verificando dependências do sistema (Python3, PyQt6, psutil, dbus, pynvml)..."
     if command -v pacman >/dev/null 2>&1; then
         echo "  -> Distribuição baseada em Arch Linux / CachyOS detectada (pacman)."
-        pacman -S --needed --noconfirm python python-pyqt6 python-psutil python-pynvml || true
+        pacman -S --needed --noconfirm python python-pyqt6 python-psutil python-dbus python-pynvml || \
+        pacman -S --needed --noconfirm python python-pyqt6 python-psutil python-dbus || true
     elif command -v apt-get >/dev/null 2>&1; then
         echo "  -> Distribuição baseada em Debian / Ubuntu / Pop!_OS detectada (apt)."
         apt-get update -qq
-        apt-get install -y python3 python3-pyqt6 python3-psutil python3-pynvml || \
-        apt-get install -y python3 python3-pyqt6 python3-psutil python3-pip
+        apt-get install -y python3 python3-pyqt6 python3-psutil python3-dbus pkexec || \
+        apt-get install -y python3 python3-pyqt6 python3-psutil python3-dbus || true
     elif command -v dnf >/dev/null 2>&1; then
         echo "  -> Distribuição baseada em Fedora / Nobara detectada (dnf)."
-        dnf install -y python3 python3-pyqt6 python3-psutil python3-pynvml || \
-        dnf install -y python3 python3-pyqt6 python3-psutil python3-pip
+        dnf install -y python3 python3-pyqt6 python3-psutil python3-dbus polkit || \
+        dnf install -y python3 python3-pyqt6 python3-psutil python3-dbus || true
     elif command -v zypper >/dev/null 2>&1; then
         echo "  -> Distribuição baseada em openSUSE detectada (zypper)."
-        zypper --non-interactive install python3 python3-qt6 python3-psutil || true
+        zypper --non-interactive install python3 python3-qt6 python3-psutil python3-dbus-python || true
     else
         echo "  -> Gerenciador de pacotes não reconhecido. Verificando módulos via Python..."
     fi
@@ -175,8 +176,8 @@ chmod 0666 /sys/class/power_supply/BAT*/charge_types /sys/class/power_supply/BAT
 chmod 0666 /sys/class/firmware-attributes/*/attributes/*/current_value 2>/dev/null || true
 chmod 0666 /sys/class/hwmon/hwmon*/pwm* /sys/class/hwmon/hwmon*/fan*_target 2>/dev/null || true
 chmod 0666 /sys/class/net/*/device/power/control 2>/dev/null || true
+chmod 0666 /sys/bus/usb/devices/*/power/wakeup 2>/dev/null || true
 chmod 0666 /sys/class/backlight/*/brightness 2>/dev/null || true
-chmod 0644 /dev/input/by-path/*kbd* /dev/input/by-path/*VPC* 2>/dev/null || true
 for hdir in /sys/class/hidraw/hidraw*; do
     [ -f "$hdir/device/uevent" ] && grep -qi "048D" "$hdir/device/uevent" && chmod 0666 "/dev/$(basename "$hdir")" 2>/dev/null || true
 done

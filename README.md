@@ -57,32 +57,33 @@ Nos modelos mais novos a Lenovo trocou o `Ctrl` direito ou a tecla de menu por u
 Útil pra quando você está longe da tomada e precisa fazer a bateria render. Ele ativa a trava de 80%, joga a GPU NVIDIA pra `D3cold`, desliga o Turbo Boost da CPU, passa o perfil pra `low-power` / `powersave`, baixa o PL1/PL2 pra 15W/25W e apaga a luz do teclado de uma vez só.
 
 **Inicialização com o sistema (Autostart), Diagnóstico & Integrações**  
-Na aba *Sobre* (ou pelo menu da bandeja) você ativa o autostart `--minimized`. A aba **Diagnóstico** (`--diagnostic`) verifica travas de 20W na GPU NVIDIA, limites RAPL-MMIO, jogos rodando na iGPU, sincronia com `power-profiles-daemon` e permissões UDEV com reparo em 1 clique. O app também traz saída JSON para barras (`--waybar`, `--status --json`), suporte a limiares **ThinkPad** + dual-bateria (`BAT0`+`BAT1`), **TDP AMD Ryzen** (WMI PPT / `ryzenadj`), limites **NVIDIA** no Modo Avançado, **RGB reativo**, reaplicação após suspensão (`PrepareForSleep`), gatilhos de **bateria baixa / horário silencioso**, temas (**Obsidiana**, **Legion Red**, **Esmeralda**), **PT-BR / EN** e paleta **`Ctrl + K`**.
+Na aba **Config. & Sistema** (ou pelo menu da bandeja) você ativa o autostart `--minimized`. A aba **Diagnóstico** (`--diagnostic`) verifica travas de 20W na GPU NVIDIA, limites RAPL-MMIO, jogos rodando na iGPU, sincronia com `power-profiles-daemon` e permissões UDEV com reparo em 1 clique. O app também traz saída JSON para barras (`--waybar`, `--status --json`), suporte a limiares **ThinkPad** + dual-bateria (`BAT0`+`BAT1`), **TDP AMD Ryzen** (WMI PPT / `ryzenadj`), limites **NVIDIA** no Modo Avançado, **RGB reativo**, reaplicação após suspensão (`PrepareForSleep`), gatilhos de **bateria baixa / horário silencioso**, temas (**Obsidiana**, **Legion Red**, **Esmeralda**), **PT-BR / EN** e paleta **`Ctrl + K`**.
 
 ---
 
 ## Como instalar
 
-### Baixar instaladores prontos (`v2.5.0`)
+### Baixar instaladores prontos (`v2.6.0`)
 
 Você pode baixar o pacote pronto para a sua distribuição diretamente na página de [**Releases do GitHub**](https://github.com/Patopatetico2-lab/DucksVantage/releases/latest):
 
 | Distribuição | Pacote | Comando de instalação |
 | :--- | :--- | :--- |
-| **Ubuntu / Debian / Pop!_OS / Mint** | `ducksvantage_2.5.0_all.deb` | `sudo apt install ./ducksvantage_2.5.0_all.deb` |
-| **Fedora / Nobara / openSUSE** | `ducksvantage-2.5.0-1.noarch.rpm` | `sudo dnf install ./ducksvantage-2.5.0-1.noarch.rpm` |
-| **Arch Linux / CachyOS / Manjaro** | `ducksvantage-2.5.0-1-any.pkg.tar.zst` | `sudo pacman -U ./ducksvantage-2.5.0-1-any.pkg.tar.zst` |
-| **Qualquer Linux (Portátil)** | `DucksVantage-2.5.0-x86_64.AppImage` | `chmod +x DucksVantage-2.5.0-x86_64.AppImage && ./DucksVantage-2.5.0-x86_64.AppImage` |
+| **Ubuntu / Debian / Pop!_OS / Mint** | `ducksvantage_2.6.0_all.deb` | `sudo apt install ./ducksvantage_2.6.0_all.deb` |
+| **Fedora / Nobara** | `ducksvantage-2.6.0-1.noarch.rpm` | `sudo dnf install ./ducksvantage-2.6.0-1.noarch.rpm` |
+| **openSUSE (Tumbleweed / Leap)** | `ducksvantage-2.6.0-1.noarch.rpm` | `sudo zypper install ./ducksvantage-2.6.0-1.noarch.rpm` |
+| **Arch Linux / CachyOS / Manjaro** | `ducksvantage-2.6.0-1-any.pkg.tar.zst` | `sudo pacman -U ./ducksvantage-2.6.0-1-any.pkg.tar.zst` |
+| **Qualquer Linux (Portátil)** | `DucksVantage-2.6.0-x86_64.AppImage` | `chmod +x DucksVantage-2.6.0-x86_64.AppImage && ./DucksVantage-2.6.0-x86_64.AppImage` |
 
-> **Nota sobre o `.AppImage`:** os pacotes `.deb`, `.rpm` e `.pkg.tar.zst` já instalam automaticamente as regras UDEV em `/etc/udev/rules.d/`. Ao usar o `.AppImage`, clique em **"Configurar Acesso Sem Senha"** na aba *Sobre* na primeira abertura para gravar as permissões no sistema.
+> **Nota sobre o `.AppImage`:** os pacotes `.deb`, `.rpm` e `.pkg.tar.zst` já instalam automaticamente as regras UDEV em `/etc/udev/rules.d/`. Ao usar o `.AppImage`, clique em **"Configurar Acesso Sem Senha"** no aviso inicial do *Dashboard* (ou em *Config. & Sistema → Hardware & Permissões*) na primeira abertura para gravar as permissões no sistema.
 
 ### Instalar pelo código-fonte (`install.sh`)
 
-Se preferir clonar o repositório e instalar manualmente, o script `install.sh` copia os arquivos pro sistema, cria o atalho com o ícone no menu de aplicativos e já aplica as regras UDEV pra você não precisar digitar senha de root ao mexer nas configurações:
+Se preferir clonar o repositório e instalar manualmente, o script `install.sh` instala as dependências nativas automaticamente, copia os arquivos pro sistema, cria o atalho com o ícone no menu de aplicativos e aplica as regras UDEV pra você não precisar digitar senha de root ao mexer nas configurações:
 
 **Arch Linux / CachyOS / Manjaro:**
 ```bash
-sudo pacman -S python-pyqt6 python-psutil python-pynvml
+sudo pacman -S python-pyqt6 python-psutil python-dbus python-pynvml
 sudo ./install.sh
 ```
 *(Se preferir gerar um pacote nativo pelo `makepkg`, é só entrar na pasta `packaging/` e rodar `makepkg -si`).*
@@ -90,13 +91,14 @@ sudo ./install.sh
 **Ubuntu / Debian / Pop!_OS / Mint:**
 ```bash
 sudo apt update
-sudo apt install python3-pyqt6 python3-psutil python3-pynvml policykit-1
+sudo apt install python3-pyqt6 python3-psutil python3-dbus pkexec
 sudo ./install.sh
 ```
+*(Opcional para telemetria NVML de baixa latência em NVIDIA: `pip install --user nvidia-ml-py`; sem ele o app usa `nvidia-smi` automaticamente.)*
 
 **Fedora / Nobara / openSUSE:**
 ```bash
-sudo dnf install python3-pyqt6 python3-psutil python3-pynvml polkit
+sudo dnf install python3-pyqt6 python3-psutil python3-dbus polkit
 sudo ./install.sh
 ```
 
@@ -177,4 +179,4 @@ ducksvantage/
 
 ## Sobre as permissões sem `sudo`
 
-No Linux, arquivos como `/sys/firmware/acpi/platform_profile` e `conservation_mode` só aceitam escrita do `root` por padrão. Pra você não ter que digitar senha toda vez que apertar um botão ou quando um jogo abrir, o arquivo [`packaging/99-ducksvantage.rules`](packaging/99-ducksvantage.rules) aplica permissão de escrita apenas nos caminhos sysfs de energia, bateria, luz do teclado e RAPL durante o boot. Se por algum motivo você rodar o app sem ter passado pelo instalador, dá pra instalar ou reparar essas permissões com um clique direto na aba **Sobre**.
+No Linux, arquivos como `/sys/firmware/acpi/platform_profile` e `conservation_mode` só aceitam escrita do `root` por padrão. Pra você não ter que digitar senha toda vez que apertar um botão ou quando um jogo abrir, o arquivo [`packaging/99-ducksvantage.rules`](packaging/99-ducksvantage.rules) aplica permissão de escrita apenas nos caminhos sysfs de energia, bateria, luz do teclado e RAPL durante o boot (e usa `uaccess` restrito à sessão ativa para teclado e RGB). Se por algum motivo você rodar o app sem ter passado pelo instalador, dá pra instalar ou reparar essas permissões com um clique no aviso do **Dashboard** ou em **Config. & Sistema → Hardware & Permissões**.

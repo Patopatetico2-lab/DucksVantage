@@ -1,12 +1,15 @@
 Name:           ducksvantage
-Version:        %{?_app_version}%{!?_app_version:2.5.0}
+Version:        %{?_app_version}%{!?_app_version:2.6.0}
 Release:        1
 Summary:        Universal Lenovo Vantage replacement for Linux (Legion, LOQ, IdeaPad & Yoga)
 License:        MIT
 URL:            https://github.com/Patopatetico2-lab/DucksVantage
 Source0:        %{name}-%{version}.tar.gz
 BuildArch:      noarch
-Requires:       python3, python3-pyqt6, python3-psutil
+Requires:       python3
+Requires:       (python3-pyqt6 or python3-PyQt6 or python3dist(pyqt6))
+Requires:       (python3-psutil or python3dist(psutil))
+Requires:       (python3-dbus or python3-dbus-python or python3dist(dbus-python))
 
 %description
 Ducksvantage is a lightweight, universal Linux control center for Lenovo Legion,
@@ -37,6 +40,18 @@ install -Dm644 packaging/ducksvantage.desktop %{buildroot}/usr/share/application
 install -Dm644 packaging/99-ducksvantage.rules %{buildroot}/etc/udev/rules.d/99-ducksvantage.rules
 
 %post
+mkdir -p /etc/modprobe.d
+if [ -e /sys/module/lenovo_wmi_other/parameters/expose_all_fans ] || modinfo -p lenovo_wmi_other 2>/dev/null | grep -q expose_all_fans; then
+    printf '%s\n' \
+        '# Ducksvantage - Telemetria RPM e controles de ventoinha Lenovo WMI' \
+        'options lenovo_wmi_other expose_all_fans=1 relax_fan_constraint=1' \
+        > /etc/modprobe.d/99-ducksvantage.conf
+    chmod 0644 /etc/modprobe.d/99-ducksvantage.conf
+    if grep -q 'N' /sys/module/lenovo_wmi_other/parameters/expose_all_fans 2>/dev/null; then
+        modprobe -r lenovo_wmi_other 2>/dev/null || :
+        modprobe lenovo_wmi_other expose_all_fans=1 relax_fan_constraint=1 2>/dev/null || :
+    fi
+fi
 udevadm control --reload-rules >/dev/null 2>&1 || :
 udevadm trigger >/dev/null 2>&1 || :
 chmod 0666 /sys/firmware/acpi/platform_profile 2>/dev/null || :
@@ -54,14 +69,20 @@ chmod 0666 /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null || :
 chmod 0666 /sys/devices/system/cpu/cpufreq/boost 2>/dev/null || :
 chmod 0666 /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor 2>/dev/null || :
 chmod 0666 /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference 2>/dev/null || :
-chmod 0666 /sys/class/powercap/intel-rapl*/constraint_*_power_limit_uw 2>/dev/null || :
+chmod 0666 /sys/class/powercap/intel-rapl*/constraint_*_power_limit_uw /sys/class/powercap/intel-rapl-mmio*/constraint_*_power_limit_uw 2>/dev/null || :
 chmod 0666 /sys/bus/pci/devices/*/power/control 2>/dev/null || :
 chmod 0666 /sys/class/power_supply/BAT*/charge_types 2>/dev/null || :
 chmod 0666 /sys/class/power_supply/BAT*/charge_control_start_threshold /sys/class/power_supply/BAT*/charge_control_end_threshold 2>/dev/null || :
 chmod 0666 /sys/class/firmware-attributes/*/attributes/*/current_value 2>/dev/null || :
 chmod 0666 /sys/class/hwmon/hwmon*/pwm* /sys/class/hwmon/hwmon*/fan*_target 2>/dev/null || :
 chmod 0666 /sys/class/net/*/device/power/control 2>/dev/null || :
+chmod 0666 /sys/bus/usb/devices/*/power/wakeup 2>/dev/null || :
 chmod 0666 /sys/class/backlight/*/brightness 2>/dev/null || :
+for hdir in /sys/class/hidraw/hidraw*; do
+    if [ -f "$hdir/device/uevent" ] && grep -qi "048D" "$hdir/device/uevent"; then
+        chmod 0666 "/dev/$(basename "$hdir")" 2>/dev/null || :
+    fi
+done
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database /usr/share/applications >/dev/null 2>&1 || :
 fi

@@ -11,8 +11,7 @@ MODIFIER_ORDER: Tuple[str, ...] = ("Ctrl", "Alt", "Meta", "Shift")
 MODIFIER_EVDEV_MAP: Dict[int, str] = {
     29: "Ctrl",   # KEY_LEFTCTRL
     97: "Ctrl",   # KEY_RIGHTCTRL
-    56: "Alt",    # KEY_LEFTALT
-    100: "Alt",   # KEY_RIGHTALT
+    56: "Alt",    # KEY_LEFTALT (KEY_RIGHTALT/AltGr propositalmente excluído para não conflitar com acentos/símbolos)
     42: "Shift",  # KEY_LEFTSHIFT
     54: "Shift",  # KEY_RIGHTSHIFT
     125: "Meta",  # KEY_LEFTMETA

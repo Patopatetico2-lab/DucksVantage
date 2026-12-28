@@ -1112,7 +1112,29 @@ class BatteryTab(QWidget):
             self.lbl_one_time_status.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 10px;")
 
     def _on_release_nvidia_clicked(self):
-        ok, msg = self.backend.release_nvidia_wakelocks(terminate_offenders=True)
+        info = self.backend.get_nvidia_wakelock_processes(force=True)
+        offenders = list(info.get("offenders") or [])
+        if offenders:
+            names_lines = "\n".join(
+                f"• {o.get('name', 'App')} (PID {o.get('pid', '?')})"
+                for o in offenders[:8]
+            )
+            extra = f"\n• ... e mais {len(offenders) - 8} aplicativo(s)." if len(offenders) > 8 else ""
+            ans = QMessageBox.question(
+                self,
+                "Confirmar Encerramento de Aplicativos",
+                "Para colocar a placa NVIDIA em repouso, os seguintes aplicativos abertos serão encerrados:\n\n"
+                f"{names_lines}{extra}\n\n"
+                "Salve qualquer trabalho aberto nesses aplicativos antes de continuar.\n"
+                "Deseja encerrá-los agora?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if ans != QMessageBox.StandardButton.Yes:
+                return
+            ok, msg = self.backend.release_nvidia_wakelocks(terminate_offenders=True)
+        else:
+            ok, msg = self.backend.release_nvidia_wakelocks(terminate_offenders=False)
         self._refresh_nvidia_drain_card(force=True)
         QMessageBox.information(self, "Economia GPU NVIDIA", msg)
 
@@ -1156,10 +1178,11 @@ class BatteryTab(QWidget):
             if item.widget():
                 item.widget().deleteLater()
 
-        show_list = self._advanced_mode and bool(all_procs)
+        shown_procs = all_procs[:6] if self._advanced_mode else offenders[:6]
+        show_list = bool(shown_procs)
         self.nv_procs_container.setVisible(show_list)
         if show_list:
-            for p in all_procs[:6]:
+            for p in shown_procs:
                 rf = QFrame()
                 rf.setProperty("class", "subBox")
                 rl = QHBoxLayout(rf)

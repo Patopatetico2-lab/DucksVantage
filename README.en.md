@@ -28,18 +28,19 @@
 
 ---
 
-## Download Ready-Made Installers (`v2.5.0`)
+## Download Ready-Made Installers (`v2.6.0`)
 
 Grab the package for your distro from [**GitHub Releases**](https://github.com/Patopatetico2-lab/DucksVantage/releases/latest):
 
 | Distribution | Package | Install command |
 | :--- | :--- | :--- |
-| **Ubuntu / Debian / Pop!_OS / Mint** | `ducksvantage_2.5.0_all.deb` | `sudo apt install ./ducksvantage_2.5.0_all.deb` |
-| **Fedora / Nobara / openSUSE** | `ducksvantage-2.5.0-1.noarch.rpm` | `sudo dnf install ./ducksvantage-2.5.0-1.noarch.rpm` |
-| **Arch Linux / CachyOS / Manjaro** | `ducksvantage-2.5.0-1-any.pkg.tar.zst` | `sudo pacman -U ./ducksvantage-2.5.0-1-any.pkg.tar.zst` |
-| **Any Linux (Portable)** | `DucksVantage-2.5.0-x86_64.AppImage` | `chmod +x DucksVantage-2.5.0-x86_64.AppImage && ./DucksVantage-2.5.0-x86_64.AppImage` |
+| **Ubuntu / Debian / Pop!_OS / Mint** | `ducksvantage_2.6.0_all.deb` | `sudo apt install ./ducksvantage_2.6.0_all.deb` |
+| **Fedora / Nobara** | `ducksvantage-2.6.0-1.noarch.rpm` | `sudo dnf install ./ducksvantage-2.6.0-1.noarch.rpm` |
+| **openSUSE (Tumbleweed / Leap)** | `ducksvantage-2.6.0-1.noarch.rpm` | `sudo zypper install ./ducksvantage-2.6.0-1.noarch.rpm` |
+| **Arch Linux / CachyOS / Manjaro** | `ducksvantage-2.6.0-1-any.pkg.tar.zst` | `sudo pacman -U ./ducksvantage-2.6.0-1-any.pkg.tar.zst` |
+| **Any Linux (Portable)** | `DucksVantage-2.6.0-x86_64.AppImage` | `chmod +x DucksVantage-2.6.0-x86_64.AppImage && ./DucksVantage-2.6.0-x86_64.AppImage` |
 
-`.deb`, `.rpm`, and `.pkg.tar.zst` packages automatically install UDEV rules (`/etc/udev/rules.d/99-ducksvantage.rules`) for passwordless operation. On `.AppImage`, click **"Configurar Acesso Sem Senha"** in the System/About tab on first launch.
+`.deb`, `.rpm`, and `.pkg.tar.zst` packages automatically install UDEV rules (`/etc/udev/rules.d/99-ducksvantage.rules`) for passwordless operation. On `.AppImage`, click **"Configurar Acesso Sem Senha"** on the Dashboard banner (or under **Settings & System → Hardware & Permissions**) on first launch.
 
 ### Source Installation (`install.sh`)
 

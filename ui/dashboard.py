@@ -13,6 +13,7 @@ from core.qt_compat import (
     QFrame, QScrollArea, QPushButton, Qt, QFont,
     Signal, QSizePolicy
 )
+from core.permissions import PermissionsManager
 from ui.theme_tokens import ThemeTokens
 from ui.gauges import HardwareGaugesCard
 from ui.components import ToggleSwitch, StatusBadge
@@ -261,6 +262,7 @@ class VantageDashboardView(QWidget):
     kbd_backlight_requested = Signal(int)
     open_diagnostics_requested = Signal()
     csv_export_requested = Signal()
+    install_udev_requested = Signal()
 
     def __init__(self, backend, parent=None):
         super().__init__(parent)
@@ -282,6 +284,37 @@ class VantageDashboardView(QWidget):
         # =====================================================================
         left_col = QVBoxLayout()
         left_col.setSpacing(14)
+
+        # 0. Banner contextual de permissões (visível apenas se faltarem permissões ou regras UDEV desatualizadas)
+        self.perm_banner = QFrame()
+        self.perm_banner.setObjectName("permBanner")
+        self.perm_banner.setStyleSheet(f"""
+            QFrame#permBanner {{
+                background-color: #262015;
+                border: 1px solid {ThemeTokens.COLOR_WARNING};
+                border-radius: {ThemeTokens.RADIUS_CARD}px;
+            }}
+        """)
+        pb_row = QHBoxLayout(self.perm_banner)
+        pb_row.setContentsMargins(14, 10, 14, 10)
+        pb_row.setSpacing(10)
+
+        self.lbl_perm_banner = QLabel(
+            "Permissões de controle pendentes — configure uma única vez para trocar modos térmicos, ventoinhas e bateria sem senha."
+        )
+        self.lbl_perm_banner.setWordWrap(True)
+        self.lbl_perm_banner.setStyleSheet("color: #fde68a; font-size: 11px; font-weight: 500; border: none;")
+        pb_row.addWidget(self.lbl_perm_banner, stretch=1)
+
+        self.btn_banner_install_udev = QPushButton("Configurar Acesso Sem Senha")
+        self.btn_banner_install_udev.setProperty("class", "primaryButton")
+        self.btn_banner_install_udev.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_banner_install_udev.setFixedHeight(28)
+        self.btn_banner_install_udev.clicked.connect(self.install_udev_requested.emit)
+        pb_row.addWidget(self.btn_banner_install_udev)
+
+        self.perm_banner.setVisible(False)
+        left_col.addWidget(self.perm_banner)
 
         # 1. Card dos 3 Gauges Circulares Refinados
         self.gauges_card = HardwareGaugesCard()
@@ -604,6 +637,31 @@ class VantageDashboardView(QWidget):
         root_layout = QVBoxLayout(self)
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.addWidget(scroll)
+        self.update_permission_banner()
+
+    def update_permission_banner(self):
+        """Exibe aviso no Dashboard quando existem controles de hardware sem permissão ou com regra UDEV desatualizada."""
+        if not hasattr(self, "perm_banner"):
+            return
+        active_paths = self.backend.get_active_writable_paths()
+        if not active_paths:
+            self.perm_banner.setVisible(False)
+            return
+        has_perms = self.backend.has_full_write_permissions()
+        up_to_date = PermissionsManager.is_udev_rule_up_to_date()
+        needs_setup = (not has_perms) or (not up_to_date)
+        self.perm_banner.setVisible(needs_setup)
+        if needs_setup:
+            if has_perms and not up_to_date:
+                self.lbl_perm_banner.setText(
+                    "Atualização de segurança disponível para as permissões do sistema — clique ao lado para atualizar em 1 clique."
+                )
+                self.btn_banner_install_udev.setText("Atualizar Permissões")
+            else:
+                self.lbl_perm_banner.setText(
+                    "Permissões de controle pendentes — configure uma única vez para trocar modos térmicos, ventoinhas e bateria sem senha."
+                )
+                self.btn_banner_install_udev.setText("Configurar Acesso Sem Senha")
 
     def _make_v_sep(self) -> QFrame:
         sep = QFrame()
@@ -654,7 +712,7 @@ class VantageDashboardView(QWidget):
             blk.update_style()
         self._on_chart_mode_selected(self.live_thermal_chart.metric_mode)
         self.item_kbd_backlight.set_level(self.item_kbd_backlight.current_level)
-        self.gauges_card.update()
+        self.gauges_card.refresh_theme_styles()
 
     def _on_reset_thermal_peaks(self):
         self.live_thermal_chart.reset_peaks()
@@ -673,8 +731,13 @@ class VantageDashboardView(QWidget):
         c_pk = self.live_thermal_chart.peak_cpu
         g_pk = self.live_thermal_chart.peak_gpu
         c_str = f"{c_pk:.0f}°C" if c_pk > 0 else "--°C"
-        g_str = f"{g_pk:.0f}°C" if g_pk > 0 else "D3cold"
-        self.live_peaks_badge.setText(f"Picos: {c_str}/{g_str}")
+        has_dgpu = bool(self.backend.nvidia_available or self.backend.paths.nvidia_drm_card)
+        if g_pk > 0:
+            self.live_peaks_badge.setText(f"Picos: {c_str}/{g_pk:.0f}°C")
+        elif has_dgpu:
+            self.live_peaks_badge.setText(f"Picos: {c_str}/Repouso")
+        else:
+            self.live_peaks_badge.setText(f"Pico CPU: {c_str}")
 
     def update_telemetry(self):
         """Atualiza todos os sensores e controles do Dashboard."""
@@ -737,18 +800,21 @@ class VantageDashboardView(QWidget):
         elif fan.rpm > 0:
             fan_txt = f"{fan.rpm} RPM"
         elif "5600" in fan_txt or "Turbo" in fan_txt:
-            fan_txt = "Turbo EC"
+            fan_txt = "Turbo Máx."
         elif "EC" in fan_txt:
-            fan_txt = "Auto EC"
+            fan_txt = "Automático"
         self.lbl_fan_rpm.setText(fan_txt)
         self.lbl_fan_rpm.setToolTip(fan.status_label)
 
         if gpu.available:
-            self.lbl_gpu_state.setText(f"Ativa {gpu.pstate}")
+            self.lbl_gpu_state.setText("Ativa")
+            self.lbl_gpu_state.setToolTip(f"{gpu.name} • Estado {gpu.pstate}" if gpu.pstate else gpu.name)
         elif self.backend.paths.nvidia_drm_card:
             self.lbl_gpu_state.setText("Repouso")
+            self.lbl_gpu_state.setToolTip("Placa NVIDIA em repouso econômico (0W)")
         else:
-            self.lbl_gpu_state.setText("iGPU")
+            self.lbl_gpu_state.setText("Integrada")
+            self.lbl_gpu_state.setToolTip("GPU integrada ativa")
 
         # 4. Controles do Painel EDGE
         if self.backend.features.eco_travel:

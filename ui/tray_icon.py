@@ -131,10 +131,8 @@ class SystemTrayManager(QObject):
     def _on_menu_about_to_hide(self):
         self._menu_open = False
 
-    def _create_menu(self):
-        # Menu top-level (parent=None) garante disparo confiável via DBusMenu no GNOME Wayland
-        self.menu = QMenu(None)
-        self.menu.setStyleSheet(f"""
+    def _build_menu_stylesheet(self) -> str:
+        return f"""
             QMenu {{
                 background-color: {ThemeTokens.BG_SIDEBAR};
                 color: {ThemeTokens.TEXT_WHITE_100};
@@ -157,7 +155,19 @@ class SystemTrayManager(QObject):
                 background-color: {ThemeTokens.BORDER_DEFAULT};
                 margin: 4px 8px;
             }}
-        """)
+        """
+
+    def refresh_theme_styles(self):
+        """Atualiza o estilo dos menus da bandeja quando o tema visual muda."""
+        css = self._build_menu_stylesheet()
+        for m in (getattr(self, "menu", None), getattr(self, "profile_menu", None), getattr(self, "presets_menu", None), getattr(self, "refresh_menu", None)):
+            if m is not None:
+                m.setStyleSheet(css)
+
+    def _create_menu(self):
+        # Menu top-level (parent=None) garante disparo confiável via DBusMenu no GNOME Wayland
+        self.menu = QMenu(None)
+        self.menu.setStyleSheet(self._build_menu_stylesheet())
         self.menu.aboutToShow.connect(self._on_menu_about_to_show)
         self.menu.aboutToHide.connect(self._on_menu_about_to_hide)
 

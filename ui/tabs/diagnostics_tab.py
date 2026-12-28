@@ -56,6 +56,7 @@ class DiagnosticsTab(QWidget):
         self._last_mode: str = ""
         self._last_report: Dict[str, Any] = {}
         self._worker = None
+        self._pending_recheck: str = ""
 
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
@@ -288,8 +289,17 @@ class DiagnosticsTab(QWidget):
                 w.deleteLater()
 
     def cleanup_workers(self):
+        self._pending_recheck = ""
         if self._worker and self._worker.isRunning():
-            self._worker.wait(1500)
+            self._worker.wait(2500)
+
+    def _on_worker_finished(self):
+        pending = self._pending_recheck
+        self._pending_recheck = ""
+        if pending == "game":
+            self.run_game_check(async_mode=True, preserve_feedback=True)
+        elif pending == "system":
+            self.run_system_check(async_mode=True, preserve_feedback=True)
 
     def _set_busy(self, busy: bool, label_txt: str = ""):
         self.btn_check_system.setEnabled(not busy)
@@ -299,32 +309,38 @@ class DiagnosticsTab(QWidget):
             self.overall_badge.setText("ANALISANDO")
             self.lbl_summary.setText(label_txt)
 
-    def run_system_check(self, async_mode: bool = False):
+    def run_system_check(self, async_mode: bool = False, preserve_feedback: bool = False):
         self._last_mode = "system"
-        self.lbl_repair_feedback.setVisible(False)
+        if not preserve_feedback:
+            self.lbl_repair_feedback.setVisible(False)
         if not async_mode:
             report = self.backend.run_system_health_check()
             self._render_report(report, is_game=False)
             return
         if self._worker and self._worker.isRunning():
+            self._pending_recheck = "system"
             return
         self._set_busy(True, "Executando verificação de sistema em segundo plano...")
         self._worker = _DiagnosticWorker(self.backend, "system", parent=self)
         self._worker.check_done.connect(self._on_async_check_done)
+        self._worker.finished.connect(self._on_worker_finished)
         self._worker.start()
 
-    def run_game_check(self, async_mode: bool = False):
+    def run_game_check(self, async_mode: bool = False, preserve_feedback: bool = False):
         self._last_mode = "game"
-        self.lbl_repair_feedback.setVisible(False)
+        if not preserve_feedback:
+            self.lbl_repair_feedback.setVisible(False)
         if not async_mode:
             report = self.backend.run_game_health_check()
             self._render_report(report, is_game=True)
             return
         if self._worker and self._worker.isRunning():
+            self._pending_recheck = "game"
             return
         self._set_busy(True, "Executando verificação para jogos em segundo plano...")
         self._worker = _DiagnosticWorker(self.backend, "game", parent=self)
         self._worker.check_done.connect(self._on_async_check_done)
+        self._worker.finished.connect(self._on_worker_finished)
         self._worker.start()
 
     def _on_async_check_done(self, report: Dict[str, Any], is_game: bool):
@@ -434,6 +450,7 @@ class DiagnosticsTab(QWidget):
         self._set_busy(True, "Aplicando reparo no sistema...")
         self._worker = _DiagnosticWorker(self.backend, "fix_one", fix_id=fix_id, parent=self)
         self._worker.repair_done.connect(self._on_async_repair_done)
+        self._worker.finished.connect(self._on_worker_finished)
         self._worker.start()
 
     def _on_fix_all_clicked(self):
@@ -443,6 +460,7 @@ class DiagnosticsTab(QWidget):
         self._set_busy(True, "Aplicando todos os reparos disponíveis...")
         self._worker = _DiagnosticWorker(self.backend, "fix_all", fix_ids=fix_ids, parent=self)
         self._worker.repair_done.connect(self._on_async_repair_done)
+        self._worker.finished.connect(self._on_worker_finished)
         self._worker.start()
 
     def _on_async_repair_done(self, ok: bool, msg: str):
@@ -450,17 +468,19 @@ class DiagnosticsTab(QWidget):
         self._show_repair_result(ok, msg)
 
     def _show_repair_result(self, ok: bool, msg: str):
-        # Re-executa a verificação atual para mostrar o estado atualizado imediatamente
-        if self._last_mode == "game":
-            self.run_game_check(async_mode=True)
-        else:
-            self.run_system_check(async_mode=True)
         self.lbl_repair_feedback.setText(msg)
         self.lbl_repair_feedback.setStyleSheet(
             f"color: {ThemeTokens.STATUS_GREEN if ok else ThemeTokens.STATUS_WARNING}; font-size: 11px;"
         )
         self.lbl_repair_feedback.setVisible(True)
         self.repairs_completed.emit(msg)
+        target_mode = "game" if self._last_mode == "game" else "system"
+        if self._worker and self._worker.isRunning():
+            self._pending_recheck = target_mode
+        elif target_mode == "game":
+            self.run_game_check(async_mode=True, preserve_feedback=True)
+        else:
+            self.run_system_check(async_mode=True, preserve_feedback=True)
 
     def _on_copy_steam_cmd(self):
         cmd = self.lbl_steam_cmd.text().strip()

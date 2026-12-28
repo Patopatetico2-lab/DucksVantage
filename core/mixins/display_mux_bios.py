@@ -256,11 +256,12 @@ class DisplayMuxBiosMixin:
         plat = (os.environ.get("QT_QPA_PLATFORM") or "").lower()
         if plat in ("offscreen", "minimal"):
             return False
-        return bool(
-            "gnome" in desktop
-            and is_wayland
-            and (shutil.which("gdctl") or shutil.which("gdbus"))
-        )
+        try:
+            import dbus  # noqa: F401
+            has_pydbus = True
+        except ImportError:
+            has_pydbus = False
+        return bool("gnome" in desktop and is_wayland and has_pydbus)
 
     def _query_gnome_mutter_refresh_info(self) -> Optional[DisplayRefreshInfo]:
         """Consulta org.gnome.Mutter.DisplayConfig via D-Bus no GNOME Wayland."""
@@ -343,6 +344,9 @@ class DisplayMuxBiosMixin:
         """Aplica nova taxa de atualização via org.gnome.Mutter.DisplayConfig.ApplyMonitorsConfig."""
         try:
             import dbus
+        except ImportError:
+            return False, "Pacote python3-dbus não instalado. Instale python3-dbus para alterar Hz no GNOME Wayland."
+        try:
             bus = dbus.SessionBus()
             obj = bus.get_object("org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig")
             iface = dbus.Interface(obj, "org.gnome.Mutter.DisplayConfig")
@@ -1428,7 +1432,7 @@ class DisplayMuxBiosMixin:
                 self.settings.set("nvidia_clock_cap_mhz", cap)
                 return True, "GPU NVIDIA atualizada (" + ", ".join(notes) + ")."
             if allow_elevation and shutil.which("pkexec"):
-                res2 = subprocess.run(["pkexec", "sh", "-c", shell_cmd], capture_output=True, text=True, timeout=15)
+                res2 = subprocess.run(["pkexec", "sh", "-c", shell_cmd], capture_output=True, text=True, timeout=60)
                 if res2.returncode == 0:
                     self.settings.set("nvidia_clock_cap_mhz", cap)
                     return True, "GPU NVIDIA atualizada via Polkit (" + ", ".join(notes) + ")."

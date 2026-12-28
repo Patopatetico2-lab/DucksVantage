@@ -15,7 +15,12 @@ import psutil
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from core.backend import HardwareBackend
-from core.dbus_service import DucksvantageCommandRouter, format_waybar_payload, query_dbus_status
+from core.dbus_service import (
+    DucksvantageCommandRouter,
+    activate_existing_instance,
+    format_waybar_payload,
+    query_dbus_status,
+)
 from core.permissions import PermissionsManager
 from core.qt_compat import is_qt_available
 
@@ -295,13 +300,23 @@ def main():
         return
 
     if not is_qt_available():
-        print("=" * 65)
+        print("=" * 68)
         print(" [!] PyQt6 ou PySide6 não foi encontrado no sistema.")
-        print("=" * 65)
-        print(" Para rodar a interface gráfica no CachyOS / Arch Linux, instale:")
-        print("   sudo pacman -S python-pyqt6")
-        print("=" * 65)
+        print("=" * 68)
+        print(" Instale o PyQt6 de acordo com a sua distribuição Linux:")
+        print("   • Ubuntu / Debian / Mint / Pop!_OS: sudo apt install python3-pyqt6 python3-psutil python3-dbus")
+        print("   • Fedora / Nobara:                  sudo dnf install python3-pyqt6 python3-psutil python3-dbus")
+        print("   • openSUSE (Tumbleweed / Leap):     sudo zypper install python3-PyQt6 python3-psutil python3-dbus-python")
+        print("   • Arch / CachyOS / Manjaro:         sudo pacman -S python-pyqt6 python-psutil python-dbus")
+        print("=" * 68)
         sys.exit(1)
+
+    if args.minimized:
+        if query_dbus_status() is not None:
+            return
+    else:
+        if activate_existing_instance():
+            return
 
     from core.qt_compat import QApplication, QIcon, QSystemTrayIcon
     from ui_main import MainWindow

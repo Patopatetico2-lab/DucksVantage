@@ -40,6 +40,9 @@ python3 -m PyInstaller \
     --collect-submodules core \
     --collect-submodules ui \
     --hidden-import pynvml \
+    --hidden-import dbus \
+    --hidden-import dbus.service \
+    --hidden-import dbus.mainloop.glib \
     --hidden-import test_backend \
     --hidden-import PyQt6.QtSvg \
     --hidden-import PyQt6.QtDBus \

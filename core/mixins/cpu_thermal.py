@@ -130,7 +130,7 @@ class CpuThermalUndervoltMixin:
                 if res.returncode == 0:
                     return True, f"Limites Ryzen TDP aplicados: STAPM = {pl1_w}W | PPT Fast = {pl2_w}W."
                 if allow_elevation and shutil.which("pkexec"):
-                    res2 = subprocess.run(["pkexec"] + cmd, capture_output=True, text=True, timeout=10)
+                    res2 = subprocess.run(["pkexec"] + cmd, capture_output=True, text=True, timeout=60)
                     if res2.returncode == 0:
                         return True, f"Limites Ryzen TDP aplicados via Polkit: STAPM = {pl1_w}W | Fast = {pl2_w}W."
                     return False, f"ryzenadj falhou: {(res2.stderr or res2.stdout).strip()}"
@@ -1647,7 +1647,7 @@ class CpuThermalUndervoltMixin:
                 if shutil.which("wrmsr") and shutil.which("pkexec"):
                     try:
                         cmd = f"modprobe msr 2>/dev/null || true; wrmsr -a 0x150 {msr_core_hex} && wrmsr -a 0x150 {msr_cache_hex}"
-                        res = subprocess.run(["pkexec", "sh", "-c", cmd], capture_output=True, text=True, timeout=10)
+                        res = subprocess.run(["pkexec", "sh", "-c", cmd], capture_output=True, text=True, timeout=60)
                         if res.returncode == 0:
                             msr_written = True
                             applied_details.append(f"wrmsr 0x150 ({msr_core_hex})")
@@ -1864,7 +1864,7 @@ class CpuThermalUndervoltMixin:
                     res = subprocess.run(["ryzenadj", "--set-coall=0"], capture_output=True, text=True, timeout=5)
                     hw_reset_ok = (res.returncode == 0)
                     if not hw_reset_ok and can_elevate:
-                        res2 = subprocess.run(["pkexec", "ryzenadj", "--set-coall=0"], capture_output=True, text=True, timeout=15)
+                        res2 = subprocess.run(["pkexec", "ryzenadj", "--set-coall=0"], capture_output=True, text=True, timeout=60)
                         hw_reset_ok = (res2.returncode == 0)
                 except Exception:
                     pass

@@ -79,6 +79,19 @@ class NvmeHealthWorker(QThread):
         self.finished_scan.emit(list(drives or []))
 
 
+class UdevInstallWorker(QThread):
+    """Thread leve para instalar regras UDEV via pkexec sem congelar a janela principal."""
+    finished_install = Signal(bool, str)
+
+    def __init__(self, active_paths: list, parent=None):
+        super().__init__(parent)
+        self.active_paths = list(active_paths or [])
+
+    def run(self):
+        ok, msg = PermissionsManager.install_udev_rules(self.active_paths)
+        self.finished_install.emit(ok, msg)
+
+
 class AboutTab(QWidget):
     """Preferências, Integração KDE, Hardware e Permissões UDEV do Ducksvantage."""
     permissions_updated = Signal()
@@ -101,6 +114,7 @@ class AboutTab(QWidget):
         self._update_worker = None
         self._update_action_worker = None
         self._nvme_worker = None
+        self._udev_worker = None
 
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
@@ -1031,6 +1045,16 @@ class AboutTab(QWidget):
             self.btn_copy_udev.setVisible(self._advanced_mode)
         for box in getattr(self, "dmi_adv_boxes", []):
             box.setVisible(self._advanced_mode)
+        if hasattr(self, "kde_card"):
+            desktop_env = (
+                os.environ.get("XDG_CURRENT_DESKTOP")
+                or os.environ.get("XDG_SESSION_DESKTOP")
+                or os.environ.get("DESKTOP_SESSION")
+                or ""
+            ).lower()
+            is_tiling_wm = any(tok in desktop_env for tok in ("hyprland", "sway", "river", "niri", "i3", "wlroots"))
+            show_desktop_integ = bool(self._advanced_mode or self.backend.is_kde_plasma_session() or is_tiling_wm)
+            self.kde_card.setVisible(show_desktop_integ)
         if hasattr(self, "basic_hint_card"):
             self.basic_hint_card.setVisible(not self._advanced_mode)
         self.refresh_nvme_health(force=False)
@@ -1170,14 +1194,23 @@ class AboutTab(QWidget):
             QMessageBox.warning(self, "Plugin KRunner", msg)
 
     def _install_udev_action(self):
+        if self._udev_worker and self._udev_worker.isRunning():
+            return
         active_paths = self.backend.get_active_writable_paths()
-        success, message = PermissionsManager.install_udev_rules(active_paths)
+        self.btn_install_udev.setEnabled(False)
+        self.btn_install_udev.setText("Aguardando autenticação...")
+        self._udev_worker = UdevInstallWorker(active_paths, parent=self)
+        self._udev_worker.finished_install.connect(self._on_udev_install_done)
+        self._udev_worker.start()
+
+    def _on_udev_install_done(self, success: bool, message: str):
+        self.btn_install_udev.setEnabled(True)
+        self.update_permission_status()
         if success:
-            QMessageBox.information(self, "Ducksvantage UDEV", message)
-            self.update_permission_status()
+            QMessageBox.information(self, "Permissões do Sistema", message)
             self.permissions_updated.emit()
         else:
-            QMessageBox.critical(self, "Erro na Instalação UDEV", message)
+            QMessageBox.critical(self, "Erro na Configuração de Permissões", message)
 
     def cleanup_workers(self):
         """Aguarda threads de checagem assíncrona antes de encerrar a janela."""
@@ -1187,6 +1220,8 @@ class AboutTab(QWidget):
             self._update_action_worker.wait(1500)
         if self._nvme_worker and self._nvme_worker.isRunning():
             self._nvme_worker.wait(1500)
+        if self._udev_worker and self._udev_worker.isRunning():
+            self._udev_worker.wait(1500)
 
     def refresh_preferences_ui(self):
         """Sincroniza combos e switches de preferências com o backend após reset ou importação."""
@@ -1305,7 +1340,7 @@ class AboutTab(QWidget):
             self.preferences_changed.emit()
             QMessageBox.information(
                 self, "Backup Importado",
-                f"{msg}\nAlgumas listas (como Presets ou App Rules) podem exigir reabrir a janela ou trocar de aba."
+                f"{msg}\nTodas as abas e preferências foram atualizadas automaticamente."
             )
         else:
             QMessageBox.critical(self, "Erro ao Importar", msg)

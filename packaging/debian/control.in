@@ -4,8 +4,8 @@ Section: utils
 Priority: optional
 Architecture: all
 Maintainer: Patopatetico2-lab <https://github.com/Patopatetico2-lab/DucksVantage>
-Depends: python3 (>= 3.9), python3-pyqt6, python3-psutil
-Recommends: python3-pynvml | python3-pip, pkexec | policykit-1
+Depends: python3 (>= 3.9), python3-pyqt6, python3-psutil, python3-dbus
+Recommends: pkexec | policykit-1, libnotify-bin, python3-pip
 Homepage: https://github.com/Patopatetico2-lab/DucksVantage
 Description: Universal Lenovo Vantage replacement for Linux
  Lightweight native Linux control center for Lenovo Legion, LOQ,

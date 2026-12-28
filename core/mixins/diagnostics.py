@@ -1047,7 +1047,7 @@ class DiagnosticsHealthMixin:
                 actions.append("nvidia-powerd & limite de energia redefinidos")
             elif shutil.which("pkexec"):
                 try:
-                    res = subprocess.run(["pkexec", "sh", "-c", full_cmd], capture_output=True, text=True, timeout=30)
+                    res = subprocess.run(["pkexec", "sh", "-c", full_cmd], capture_output=True, text=True, timeout=60)
                     if res.returncode == 0:
                         actions.append("nvidia-powerd & limite de energia redefinidos")
                     else:

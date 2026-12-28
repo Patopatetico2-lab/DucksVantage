@@ -124,8 +124,12 @@ class GpuDisplayTab(QWidget):
         self.btn_wake_gpu.clicked.connect(self._on_wake_gpu_clicked)
         gpc_row.addWidget(self.btn_wake_gpu)
 
+        self.lbl_gpu_keep_awake = QLabel("Manter sempre acordada:")
+        self.lbl_gpu_keep_awake.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 10px; border: none;")
+        gpc_row.addWidget(self.lbl_gpu_keep_awake)
+
         self.sw_gpu_keep_awake = ToggleSwitch()
-        self.sw_gpu_keep_awake.setToolTip("Ative para manter a GPU sempre acordada (PCIe 'on') ou deixe desligado para economia automática.")
+        self.sw_gpu_keep_awake.setToolTip("Ative apenas se precisar manter a GPU sempre acordada (consome mais bateria). Deixe desligado para economia automática.")
         self.sw_gpu_keep_awake.toggled.connect(self._on_gpu_keep_awake_toggled)
         gpc_row.addWidget(self.sw_gpu_keep_awake)
 
@@ -776,9 +780,30 @@ class GpuDisplayTab(QWidget):
                 self.sw_gpu_keep_awake.blockSignals(False)
                 self.btn_wake_gpu.setVisible(not gpu.available)
                 if is_always_on:
-                    self.lbl_gpu_power_ctrl_desc.setText("Modo 'Sempre Ativa' (PCIe on): a GPU não entra em suspensão D3cold.")
+                    self.lbl_gpu_power_ctrl_desc.setText("Modo 'Sempre Ativa' (PCIe on): a GPU não entra em repouso (maior consumo na bateria).")
                 else:
                     self.lbl_gpu_power_ctrl_desc.setText("Modo 'Automático' (Optimus): a GPU descansa quando ociosa (0W) e acorda ao abrir jogos.")
+
+        self._refresh_nv_limit_box()
+
+    def _refresh_nv_limit_box(self):
+        """Atualiza visibilidade e limites do controle Power Limit/Clock NVIDIA conforme modo e estado da GPU."""
+        if not hasattr(self, "nv_limit_box"):
+            return
+        nv_lim = (
+            self.backend.get_nvidia_power_limits()
+            if (self._advanced_mode and self.backend.features.gpu_power_limit)
+            else {"supported": False}
+        )
+        show_nvl = bool(self._advanced_mode and nv_lim.get("supported") and nv_lim.get("awake"))
+        self.nv_limit_box.setVisible(show_nvl)
+        if show_nvl:
+            self.slider_nv_pl.setRange(int(nv_lim["min_w"]), int(nv_lim["max_w"]))
+            if not self.slider_nv_pl.isSliderDown() and nv_lim["current_w"] > 0:
+                self.slider_nv_pl.setValue(int(nv_lim["current_w"]))
+            ci = self.combo_nv_clock_cap.findData(int(nv_lim.get("clock_cap_mhz", 0)))
+            if ci >= 0:
+                self.combo_nv_clock_cap.setCurrentIndex(ci)
 
     def _on_apply_nv_limit_clicked(self):
         pw = self.slider_nv_pl.value()
@@ -1001,17 +1026,7 @@ class GpuDisplayTab(QWidget):
         self._advanced_mode = bool(advanced)
         if hasattr(self, "gpu_stats_widget"):
             self.gpu_stats_widget.setVisible(bool(self._advanced_mode))
-        if hasattr(self, "nv_limit_box"):
-            nv_lim = self.backend.get_nvidia_power_limits() if (self._advanced_mode and self.backend.features.gpu_power_limit) else {"supported": False}
-            show_nvl = bool(self._advanced_mode and nv_lim.get("supported") and nv_lim.get("awake"))
-            self.nv_limit_box.setVisible(show_nvl)
-            if show_nvl:
-                self.slider_nv_pl.setRange(int(nv_lim["min_w"]), int(nv_lim["max_w"]))
-                if not self.slider_nv_pl.isSliderDown() and nv_lim["current_w"] > 0:
-                    self.slider_nv_pl.setValue(int(nv_lim["current_w"]))
-                ci = self.combo_nv_clock_cap.findData(int(nv_lim.get("clock_cap_mhz", 0)))
-                if ci >= 0:
-                    self.combo_nv_clock_cap.setCurrentIndex(ci)
+        self._refresh_nv_limit_box()
         if hasattr(self, "gpu_basic_summary_lbl"):
             self.gpu_basic_summary_lbl.setVisible(not self._advanced_mode)
         self.refresh_custom_power_state()

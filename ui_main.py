@@ -62,8 +62,22 @@ class MainWindow(QMainWindow):
 
         model_title = self.backend.system_info.display_model_name
         self.setWindowTitle(f"Ducksvantage • {model_title}")
-        self.resize(1160, 770)
-        self.setMinimumSize(960, 640)
+        init_w, init_h = 1160, 770
+        min_w, min_h = 960, 640
+        try:
+            from core.qt_compat import QGuiApplication
+            scr = QGuiApplication.primaryScreen()
+            if scr is not None:
+                avail = scr.availableGeometry()
+                if avail.width() > 0 and avail.height() > 0:
+                    init_w = min(init_w, max(820, avail.width() - 36))
+                    init_h = min(init_h, max(560, avail.height() - 48))
+                    min_w = min(min_w, init_w)
+                    min_h = min(min_h, init_h)
+        except Exception:
+            pass
+        self.resize(init_w, init_h)
+        self.setMinimumSize(min_w, min_h)
 
         app_icon_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "app_icon.svg")
         app_icon = QIcon(app_icon_path) if os.path.exists(app_icon_path) else get_asset_icon("ducksvantage_logo.svg")
@@ -182,6 +196,8 @@ class MainWindow(QMainWindow):
         self.apply_ui_mode(self.backend.get_ui_mode())
         if hasattr(self, "dashboard_tab"):
             self.dashboard_tab.refresh_theme_styles()
+        if hasattr(self, "tray_manager") and hasattr(self.tray_manager, "refresh_theme_styles"):
+            self.tray_manager.refresh_theme_styles()
         self._update_header_profile_pill()
         if notify:
             self.show_toast(tr(f"Tema aplicado: {tid}"), ThemeTokens.ACCENT_STEEL)
@@ -547,6 +563,8 @@ class MainWindow(QMainWindow):
 
         # 6. Aba Sobre / UDEV / Autostart XDG / Preferências / Reset de Fábrica
         self.about_tab.permissions_updated.connect(self.about_tab.update_permission_status)
+        self.about_tab.permissions_updated.connect(self.dashboard_tab.update_permission_banner)
+        self.dashboard_tab.install_udev_requested.connect(self.about_tab._install_udev_action)
         self.about_tab.autostart_toggled.connect(self._on_autostart_changed)
         self.about_tab.preferences_changed.connect(self._on_preferences_changed)
         self.about_tab.settings_reset_completed.connect(self._on_factory_reset_completed)
@@ -906,7 +924,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(
                 self, "Permissão Necessária",
                 f"Não foi possível alternar para o modo '{next_prof}' via Fn + Q.\n"
-                "Instale/repare as Regras UDEV na aba 'Sobre o Dispositivo'."
+                "Clique em 'Configurar Acesso Sem Senha' no topo do Dashboard ou em Config. & Sistema → Hardware & Permissões."
             )
 
     def _apply_profile(self, profile_id: str):
@@ -1090,17 +1108,18 @@ class MainWindow(QMainWindow):
                 online = ev.get("ac_online", True)
                 self.backend.sync_rgb_with_context(ac_online=online)
                 p_icon = os.path.join(ICON_DIR, "power.svg")
+                auto_pwr = self.backend.get_auto_power_transition()
                 if online:
                     self.osd.show_osd(
                         title="Alimentação AC Conectada",
-                        subtitle="Carregador Plugado • Perfil Restaurado",
+                        subtitle="Carregador Plugado • Perfil Restaurado" if auto_pwr else "Carregador Plugado",
                         icon_path=p_icon,
                         accent_color=ThemeTokens.COLOR_SUCCESS
                     )
                 else:
                     self.osd.show_osd(
                         title="Modo Bateria Ativado",
-                        subtitle="Carregador Removido • Economia de Energia",
+                        subtitle="Carregador Removido • Economia de Energia" if auto_pwr else "Carregador Removido • Usando Bateria",
                         icon_path=p_icon,
                         accent_color=ThemeTokens.COLOR_WARNING
                     )
@@ -1373,7 +1392,7 @@ class MainWindow(QMainWindow):
         self.tray_manager.update_tray_state()
         self.osd.notify_feature_osd(
             title="Iniciar com o Sistema",
-            subtitle="Ativado em ~/.config/autostart" if enabled else "Inicialização automática desativada",
+            subtitle="Iniciará na bandeja ao ligar o computador" if enabled else "Inicialização automática desativada",
             icon_name="power.svg",
             accent_color=ThemeTokens.STATUS_GREEN if enabled else ThemeTokens.BORDER_CYAN
         )
@@ -1389,6 +1408,7 @@ class MainWindow(QMainWindow):
         self.gpu_display_tab.refresh_all()
         self.battery_tab.refresh_display()
         self.about_tab.update_permission_status()
+        self.dashboard_tab.update_permission_banner()
         self.tray_manager.update_tray_state(force_tooltip=True)
 
     def _show_and_activate_window(self):

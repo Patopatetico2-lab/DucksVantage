@@ -74,11 +74,13 @@ class LightingTab(QWidget):
         titles.addWidget(sub_lbl)
         header.addLayout(titles, stretch=1)
 
+        rgb_backend_raw = str(state.get("backend", "none") or "none").upper()
         self.rgb_badge = StatusBadge(
-            f"BACKEND: {str(state.get('backend', 'none')).upper()}",
+            "TECLADO RGB ATIVO" if rgb_backend_raw != "NONE" else "RGB INDISPONÍVEL",
             bg_color=ThemeTokens.BG_CARD_HOVER,
             text_color=ThemeTokens.ACCENT_STEEL
         )
+        self.rgb_badge.setToolTip(f"Controlador de iluminação: {rgb_backend_raw}")
         header.addWidget(self.rgb_badge)
         c_layout.addLayout(header)
 
@@ -104,6 +106,7 @@ class LightingTab(QWidget):
         cur_idx = self.combo_mode.findData(state.get("mode", "static"))
         if cur_idx >= 0:
             self.combo_mode.setCurrentIndex(cur_idx)
+        self.combo_mode.currentIndexChanged.connect(lambda _i: self._on_apply_rgb())
         eff_row.addWidget(self.combo_mode)
         eff_layout.addLayout(eff_row)
 
@@ -119,6 +122,7 @@ class LightingTab(QWidget):
         self.slider_brightness.setRange(0, 2)
         self.slider_brightness.setValue(int(state.get("brightness", 2)))
         self.slider_brightness.valueChanged.connect(lambda v: self.lbl_brightness.setText(f"Brilho: {v} / 2"))
+        self.slider_brightness.sliderReleased.connect(self._on_apply_rgb)
         sliders_row.addWidget(self.slider_brightness, stretch=1)
 
         self.speed_widget = QWidget()
@@ -133,6 +137,7 @@ class LightingTab(QWidget):
         self.slider_speed.setRange(1, 4)
         self.slider_speed.setValue(int(state.get("speed", 2)))
         self.slider_speed.valueChanged.connect(lambda v: self.lbl_speed.setText(f"Velocidade: {v} / 4"))
+        self.slider_speed.sliderReleased.connect(self._on_apply_rgb)
         spd_l.addWidget(self.slider_speed, stretch=1)
         sliders_row.addWidget(self.speed_widget, stretch=1)
 
@@ -204,6 +209,14 @@ class LightingTab(QWidget):
 
         act_row.addStretch()
 
+        self.btn_pick_single_color = QPushButton("Escolher Cor")
+        self.btn_pick_single_color.setProperty("class", "secondaryButton")
+        self.btn_pick_single_color.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_pick_single_color.setFixedHeight(32)
+        self.btn_pick_single_color.setToolTip("Escolhe uma cor personalizada para todo o teclado.")
+        self.btn_pick_single_color.clicked.connect(self._pick_unified_color)
+        act_row.addWidget(self.btn_pick_single_color)
+
         self.btn_apply_rgb = QPushButton("Aplicar no Teclado")
         self.btn_apply_rgb.setProperty("class", "primaryButton")
         self.btn_apply_rgb.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -237,7 +250,7 @@ class LightingTab(QWidget):
         layout.addWidget(card)
 
         self.basic_hint_card = BasicModeHintBar(
-            "Modo Básico ativo • Controle de velocidade da animação e cores HEX individuais por zona (1–4) disponíveis no Modo Avançado."
+            "Modo Básico ativo • Escolha qualquer cor pelo botão 'Escolher Cor' ou ative o Modo Avançado para velocidade e 4 zonas independentes."
         )
         self.basic_hint_card.switch_advanced_requested.connect(self.switch_advanced_requested.emit)
         layout.addWidget(self.basic_hint_card)
@@ -312,6 +325,22 @@ class LightingTab(QWidget):
                     border: 2px solid {ThemeTokens.BORDER_CYAN};
                 }}
             """)
+
+    def _pick_unified_color(self):
+        """Escolhe uma cor única para todas as 4 zonas e aplica imediatamente (disponível no Modo Básico)."""
+        chosen = QColorDialog.getColor(QColor(self._zone_colors[0]), self, "Escolher Cor do Teclado")
+        if chosen.isValid():
+            hex_col = chosen.name()
+            self._zone_colors = [hex_col] * 4
+            idx = self.combo_mode.findData("static")
+            if idx >= 0:
+                self.combo_mode.blockSignals(True)
+                self.combo_mode.setCurrentIndex(idx)
+                self.combo_mode.blockSignals(False)
+            if self.slider_brightness.value() == 0:
+                self.slider_brightness.setValue(2)
+            self._refresh_zone_buttons()
+            self._on_apply_rgb()
 
     def _pick_zone_color(self, idx: int):
         chosen = QColorDialog.getColor(QColor(self._zone_colors[idx]), self, f"Cor da Zona {idx + 1}")

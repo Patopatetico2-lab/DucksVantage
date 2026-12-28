@@ -13,7 +13,7 @@ from core.qt_compat import (
     QT_LIB,
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame,
     Qt, QFont, QIcon, QTimer, QVariantAnimation,
-    QApplication, QCursor, QGuiApplication,
+    QApplication, QCursor, QGuiApplication, QGraphicsOpacityEffect,
     QPainter, QColor, QPen, QBrush, QRectF
 )
 from ui.theme_tokens import ThemeTokens
@@ -64,6 +64,9 @@ class VantageOSDOverlay(QWidget):
         self.container = QFrame()
         self.container.setObjectName("osdContainer")
         self.container.setStyleSheet("QFrame#osdContainer { background: transparent; border: none; }")
+        self._container_opacity = QGraphicsOpacityEffect(self.container)
+        self._container_opacity.setOpacity(1.0)
+        self.container.setGraphicsEffect(self._container_opacity)
 
         c_layout = QHBoxLayout(self.container)
         c_layout.setContentsMargins(22, 16, 22, 16)
@@ -124,7 +127,9 @@ class VantageOSDOverlay(QWidget):
         painter.end()
 
     def _on_fade_step(self, val):
-        self._opacity = float(val)
+        self._opacity = max(0.0, min(1.0, float(val)))
+        if hasattr(self, "_container_opacity") and self._container_opacity is not None:
+            self._container_opacity.setOpacity(self._opacity)
         if not self.is_wayland:
             try:
                 self.setWindowOpacity(self._opacity)
@@ -342,6 +347,8 @@ class VantageOSDOverlay(QWidget):
 
         self.fade_anim.stop()
         self._opacity = 1.0
+        if hasattr(self, "_container_opacity") and self._container_opacity is not None:
+            self._container_opacity.setOpacity(1.0)
         if not self.is_wayland:
             try:
                 self.setWindowOpacity(1.0)

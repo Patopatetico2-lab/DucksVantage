@@ -33,6 +33,30 @@ rm -f "${USER_HOME}/.config/autostart/ducksvantage.desktop"
 rm -rf "${USER_HOME}/.local/share/plasma/plasmoids/org.ducksvantage.plasmoid"
 rm -f "${USER_HOME}/.local/share/krunner/dbusplugins/plasma-runner-ducksvantage.desktop"
 rm -f "${USER_HOME}/.local/share/dbus-1/services/org.ducksvantage.Control.service"
+
+# Remover regra OSD do KWin (~/.config/kwinrulesrc) caso exista
+KWIN_RULES="${USER_HOME}/.config/kwinrulesrc"
+if [ -f "${KWIN_RULES}" ] && grep -q "ducksvantage_osd" "${KWIN_RULES}" 2>/dev/null && command -v python3 >/dev/null 2>&1; then
+    python3 - "${KWIN_RULES}" << 'PYEOF' 2>/dev/null || true
+import configparser, sys
+p = sys.argv[1]
+cp = configparser.ConfigParser(interpolation=None)
+cp.optionxform = str
+cp.read(p, encoding="utf-8")
+changed = False
+if cp.has_section("ducksvantage_osd"):
+    cp.remove_section("ducksvantage_osd")
+    changed = True
+if cp.has_section("General"):
+    rules = [r.strip() for r in cp.get("General", "rules", fallback="").split(",") if r.strip() and r.strip() != "ducksvantage_osd"]
+    cp.set("General", "rules", ",".join(rules))
+    cp.set("General", "count", str(len(rules)))
+    changed = True
+if changed:
+    with open(p, "w", encoding="utf-8") as fh:
+        cp.write(fh, space_around_delimiters=False)
+PYEOF
+fi
 if [ "$PURGE" -eq 1 ]; then
     rm -rf "${USER_HOME}/.config/ducksvantage"
     echo "[+] Configurações do usuário removidas (--purge)."

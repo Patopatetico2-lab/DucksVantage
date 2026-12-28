@@ -329,6 +329,8 @@ class DucksvantageDBusService:
     def __init__(self, backend, ui_callback: Optional[Callable[[str, Dict[str, Any]], None]] = None):
         self.router = DucksvantageCommandRouter(backend, ui_callback=ui_callback)
         self.active = False
+        self._session_bus = None
+        self._system_bus = None
         self._bus_name = None
         self._ctrl_obj = None
         self._krunner_obj = None
@@ -341,15 +343,15 @@ class DucksvantageDBusService:
         if not HAS_DBUS_SERVICE or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
             return False
         try:
-            DBusGMainLoop(set_as_default=True)
-            bus = dbus.SessionBus()
-            self._bus_name = dbus.service.BusName(DBUS_BUS_NAME, bus=bus)
+            ml = DBusGMainLoop(set_as_default=True)
+            self._session_bus = dbus.SessionBus(private=True, mainloop=ml)
+            self._bus_name = dbus.service.BusName(DBUS_BUS_NAME, bus=self._session_bus)
             self._ctrl_obj = _ControlDBusObject(self._bus_name, self.router)
             self._krunner_obj = _KRunnerDBusObject(self._bus_name, self.router)
             self.active = True
             try:
-                sys_bus = dbus.SystemBus()
-                self._sleep_match = sys_bus.add_signal_receiver(
+                self._system_bus = dbus.SystemBus(private=True, mainloop=ml)
+                self._sleep_match = self._system_bus.add_signal_receiver(
                     self._on_prepare_for_sleep,
                     signal_name="PrepareForSleep",
                     dbus_interface="org.freedesktop.login1.Manager",
@@ -384,6 +386,14 @@ class DucksvantageDBusService:
         self._ctrl_obj = None
         self._krunner_obj = None
         self._bus_name = None
+        for bus_obj in (self._session_bus, self._system_bus):
+            if bus_obj is not None:
+                try:
+                    bus_obj.close()
+                except Exception:
+                    pass
+        self._session_bus = None
+        self._system_bus = None
         self.active = False
 
     def emit_status_changed(self) -> bool:
@@ -456,8 +466,44 @@ def query_dbus_status() -> Optional[Dict[str, Any]]:
             return None
         obj = bus.get_object(DBUS_BUS_NAME, DBUS_CONTROL_PATH)
         iface = dbus.Interface(obj, DBUS_CONTROL_IFACE)
-        raw = iface.GetStatusJson()
+        raw = iface.GetStatusJson(timeout=2.0)
         parsed = json.loads(str(raw))
         return parsed if isinstance(parsed, dict) else None
     except Exception:
         return None
+
+
+def activate_existing_instance() -> bool:
+    """Traz a janela de uma instância já em execução para frente via D-Bus (sem matar o processo)."""
+    if not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        return False
+    if HAS_DBUS_SERVICE:
+        try:
+            bus = dbus.SessionBus()
+            if not bus.name_has_owner(DBUS_BUS_NAME):
+                return False
+            obj = bus.get_object(DBUS_BUS_NAME, DBUS_CONTROL_PATH)
+            iface = dbus.Interface(obj, DBUS_CONTROL_IFACE)
+            ok, _msg = iface.RunCommand("show_window", timeout=2.0)
+            return bool(ok)
+        except Exception:
+            return False
+    import shutil as _shutil
+    import subprocess as _subprocess
+    gdbus_bin = _shutil.which("gdbus")
+    if gdbus_bin:
+        try:
+            res = _subprocess.run(
+                [
+                    gdbus_bin, "call", "--session",
+                    "--dest", DBUS_BUS_NAME,
+                    "--object-path", DBUS_CONTROL_PATH,
+                    "--method", f"{DBUS_CONTROL_IFACE}.RunCommand",
+                    "show_window",
+                ],
+                capture_output=True, text=True, timeout=2.0,
+            )
+            return res.returncode == 0 and "true" in (res.stdout or "").lower()
+        except Exception:
+            return False
+    return False

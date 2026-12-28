@@ -417,7 +417,14 @@ class TelemetryBatteryNetworkMixin:
     # Telemetria Universal em Tempo Real (CPU, GPU, RAM, SSDs, Fans, Bateria)
     # =========================================================================
     def get_cpu_metrics(self) -> CPUMetrics:
-        usage = psutil.cpu_percent(interval=None)
+        now = time.time()
+        last_ts = float(getattr(self, "_last_cpu_usage_ts", 0.0) or 0.0)
+        if last_ts > 0.0 and (now - last_ts) < 0.8 and hasattr(self, "_last_cpu_usage_val"):
+            usage = float(self._last_cpu_usage_val)
+        else:
+            usage = psutil.cpu_percent(interval=None)
+            self._last_cpu_usage_val = float(usage)
+            self._last_cpu_usage_ts = now
         freq = psutil.cpu_freq()
         freq_mhz = freq.current if freq else 0.0
         cores = psutil.cpu_count(logical=True) or 1
@@ -427,14 +434,21 @@ class TelemetryBatteryNetworkMixin:
             raw_temp = self._read_file_int(self.paths.cpu_temp_input, default=0)
             temp_c = raw_temp / 1000.0
 
-        model_name = "Processador"
+        model_name = getattr(self, "_cached_cpu_model_name", "") or ""
+        if not model_name:
+            sys_cpu = getattr(getattr(self, "system_info", None), "cpu_model", "") or ""
+            if sys_cpu and sys_cpu != "Processador":
+                model_name = sys_cpu
+            else:
+                cpuinfo = self._read_file_text("/proc/cpuinfo")
+                if cpuinfo:
+                    for line in cpuinfo.splitlines():
+                        if "model name" in line:
+                            model_name = line.split(":", 1)[1].strip()
+                            break
+            self._cached_cpu_model_name = model_name or "Processador"
+            model_name = self._cached_cpu_model_name
         vendor = self.get_cpu_vendor()
-        cpuinfo = self._read_file_text("/proc/cpuinfo")
-        if cpuinfo:
-            for line in cpuinfo.splitlines():
-                if "model name" in line:
-                    model_name = line.split(":", 1)[1].strip()
-                    break
 
         pl1_w, pl2_w = self.get_cpu_tdp_limits()
 
@@ -1065,7 +1079,7 @@ class TelemetryBatteryNetworkMixin:
                 try:
                     res = subprocess.run(
                         ["pkexec", "sh", "-c", " && ".join(cmds)],
-                        capture_output=True, text=True, timeout=20
+                        capture_output=True, text=True, timeout=60
                     )
                     if res.returncode == 0:
                         if has_iw:
@@ -1075,7 +1089,10 @@ class TelemetryBatteryNetworkMixin:
                     pass
 
         if has_iw and not iw_ok:
-            return False, f"Permissão necessária para alterar o Power Save do Wi-Fi ({wifi_if}) via iw."
+            if not allow_elevation and nmcli_ok:
+                pass  # Em background (Auto-Switch Jogos), configuração via NetworkManager basta sem pedir senha
+            else:
+                return False, f"Permissão necessária para alterar o Power Save do Wi-Fi ({wifi_if}) via iw."
         if not has_iw and not sysfs_ok and not nmcli_ok:
             return False, f"Sem permissão de escrita em {pm_path}."
 
@@ -1322,7 +1339,7 @@ class TelemetryBatteryNetworkMixin:
                 icon_line = "ducksvantage"
                 work_dir = "/opt/ducksvantage"
             else:
-                exec_line = f"{python_bin} {main_py} --minimized"
+                exec_line = f'"{python_bin}" "{main_py}" --minimized'
                 icon_line = icon_path
                 work_dir = project_dir
 

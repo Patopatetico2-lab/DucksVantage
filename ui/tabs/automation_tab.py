@@ -70,7 +70,7 @@ class AutomationTab(QWidget):
 
         self.sub_tabs = SubTabSelector([
             ("games", "Jogos & Regras"),
-            ("keys", "Teclas & Presets"),
+            ("keys", "Atalhos, Presets & Horários"),
         ])
         root_layout.addWidget(self.sub_tabs)
 
@@ -491,7 +491,7 @@ class AutomationTab(QWidget):
         remap_titles.addWidget(rt_lbl)
 
         rs_lbl = QLabel(
-            "Clique no botão azul, pressione a tecla física (Copilot/F8, F24) e ative o interruptor."
+            "Clique no botão do atalho, pressione a tecla física desejada (Copilot/F8, F24) e ative o interruptor."
         )
         rs_lbl.setWordWrap(True)
         rs_lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 11px;")
@@ -588,6 +588,7 @@ class AutomationTab(QWidget):
         lbl_from.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 11px;")
         qh_times.addWidget(lbl_from)
         self.edit_quiet_start = QLineEdit(trig_cfg["quiet_hours_start"])
+        self.edit_quiet_start.setPlaceholderText("23:00")
         self.edit_quiet_start.setMaximumWidth(70)
         self.edit_quiet_start.setFixedHeight(26)
         self.edit_quiet_start.editingFinished.connect(self._on_triggers_changed)
@@ -597,6 +598,7 @@ class AutomationTab(QWidget):
         lbl_to.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 11px;")
         qh_times.addWidget(lbl_to)
         self.edit_quiet_end = QLineEdit(trig_cfg["quiet_hours_end"])
+        self.edit_quiet_end.setPlaceholderText("07:00")
         self.edit_quiet_end.setMaximumWidth(70)
         self.edit_quiet_end.setFixedHeight(26)
         self.edit_quiet_end.editingFinished.connect(self._on_triggers_changed)
@@ -612,6 +614,11 @@ class AutomationTab(QWidget):
         qh_times.addWidget(self.sw_quiet_rgb_off)
         qh_times.addStretch()
         qh_v.addLayout(qh_times)
+        self.lbl_quiet_time_error = QLabel("")
+        self.lbl_quiet_time_error.setWordWrap(True)
+        self.lbl_quiet_time_error.setStyleSheet(f"color: {ThemeTokens.COLOR_WARNING}; font-size: 10px; border: none;")
+        self.lbl_quiet_time_error.setVisible(False)
+        qh_v.addWidget(self.lbl_quiet_time_error)
         trig_l.addWidget(qh_box)
 
         keys_layout.addWidget(self.triggers_card)
@@ -957,12 +964,49 @@ class AutomationTab(QWidget):
             self.rules_list_layout.addWidget(row_f)
 
     def _on_triggers_changed(self, _val=None):
+        raw_start = self.edit_quiet_start.text().strip()
+        raw_end = self.edit_quiet_end.text().strip()
+        norm_start = self.backend.normalize_hhmm(raw_start)
+        norm_end = self.backend.normalize_hhmm(raw_end)
+        invalid_fields = []
+        cur_cfg = self.backend.get_automation_triggers_config()
+        if norm_start is None:
+            invalid_fields.append("início")
+            self.edit_quiet_start.blockSignals(True)
+            self.edit_quiet_start.setText(cur_cfg["quiet_hours_start"])
+            self.edit_quiet_start.blockSignals(False)
+            norm_start = cur_cfg["quiet_hours_start"]
+        elif norm_start != raw_start:
+            self.edit_quiet_start.blockSignals(True)
+            self.edit_quiet_start.setText(norm_start)
+            self.edit_quiet_start.blockSignals(False)
+
+        if norm_end is None:
+            invalid_fields.append("fim")
+            self.edit_quiet_end.blockSignals(True)
+            self.edit_quiet_end.setText(cur_cfg["quiet_hours_end"])
+            self.edit_quiet_end.blockSignals(False)
+            norm_end = cur_cfg["quiet_hours_end"]
+        elif norm_end != raw_end:
+            self.edit_quiet_end.blockSignals(True)
+            self.edit_quiet_end.setText(norm_end)
+            self.edit_quiet_end.blockSignals(False)
+
+        if hasattr(self, "lbl_quiet_time_error"):
+            if invalid_fields:
+                self.lbl_quiet_time_error.setText(
+                    "Formato de horário inválido (use HH:MM, ex.: 23:00 e 07:00). Valor anterior mantido."
+                )
+                self.lbl_quiet_time_error.setVisible(True)
+            else:
+                self.lbl_quiet_time_error.setVisible(False)
+
         self.backend.set_automation_triggers_config(
             low_battery_eco_enabled=self.sw_low_bat_eco.isChecked(),
             low_battery_eco_threshold=int(self.combo_low_bat_thr.currentData() or 20),
             quiet_hours_enabled=self.sw_quiet_hours.isChecked(),
-            quiet_hours_start=self.edit_quiet_start.text().strip(),
-            quiet_hours_end=self.edit_quiet_end.text().strip(),
+            quiet_hours_start=norm_start,
+            quiet_hours_end=norm_end,
             quiet_hours_rgb_off=self.sw_quiet_rgb_off.isChecked(),
         )
 

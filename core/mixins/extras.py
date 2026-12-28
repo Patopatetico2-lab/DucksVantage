@@ -16,7 +16,7 @@ import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
 from core.permissions import PermissionsManager
 
-APP_VERSION = "2.5.0"
+APP_VERSION = "2.6.0"
 GITHUB_REPO = "Patopatetico2-lab/DucksVantage"
 
 
@@ -481,11 +481,11 @@ class PresetsDiagnosticsRgbMixin:
         self.settings.set("ui_language", clean if clean in ("pt_BR", "en_US") else "pt_BR")
 
     def get_ac_profile(self) -> str:
-        raw = str(self.settings.get("ac_profile", "performance") or "performance")
+        raw = str(self.settings.get("ac_profile", "balanced") or "balanced")
         norm = self.normalize_profile(raw)
         supported = self.get_supported_canonical_profiles()
         if supported and norm not in supported:
-            return "performance" if "performance" in supported else ("balanced" if "balanced" in supported else supported[-1])
+            return "balanced" if "balanced" in supported else ("performance" if "performance" in supported else supported[-1])
         return norm
 
     def set_ac_profile(self, profile: str) -> None:

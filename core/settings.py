@@ -42,7 +42,7 @@ DEFAULT_KEY_MAPPINGS: Dict[str, Dict[str, Any]] = {
         "extra_evdev_codes": [],
         "action": "toggle_eco_mode",
         "custom_command": "",
-        "enabled": True,
+        "enabled": False,
     },
     "refresh_rate_hotkey": {
         "label": "Taxa de Atualização de Tela (Fn+R / Alt+R)",
@@ -52,7 +52,7 @@ DEFAULT_KEY_MAPPINGS: Dict[str, Dict[str, Any]] = {
         "extra_evdev_codes": [562, 431],  # KEY_REFRESH_RATE_TOGGLE / KEY_DISPLAYTOGGLE (Fn+R)
         "action": "cycle_refresh_rate",
         "custom_command": "",
-        "enabled": True,
+        "enabled": False,
     },
 }
 
@@ -124,7 +124,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "nvme_temp_alert_enabled": False,
     "nvme_temp_alert_c": 68.0,
     "eco_travel_mode": False,
-    "ac_profile": "performance",
+    "ac_profile": "balanced",
     "battery_profile": "low-power",
     "rapid_charge": False,
     "touchpad_locked": False,
@@ -178,11 +178,27 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
 }
 
 
+def detect_system_language(env: Dict[str, str] = None) -> str:
+    """Detecta idioma inicial a partir do locale do sistema (en* -> en_US, caso contrário pt_BR)."""
+    src = env if env is not None else os.environ
+    for var in ("LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"):
+        raw = str(src.get(var) or "").strip().lower()
+        if not raw or raw in ("c", "posix", "c.utf-8", "c.utf8"):
+            continue
+        if raw.startswith("pt"):
+            return "pt_BR"
+        if raw.startswith("en"):
+            return "en_US"
+    return "pt_BR"
+
+
 class SettingsManager:
     """Carrega e persiste as configurações do usuário em ~/.config/ducksvantage/settings.json."""
 
     def __init__(self):
         self._data: Dict[str, Any] = json.loads(json.dumps(DEFAULT_SETTINGS))
+        if (os.environ.get("QT_QPA_PLATFORM") or "").lower() not in ("offscreen", "minimal"):
+            self._data["ui_language"] = detect_system_language()
         self.load()
 
     def load(self):

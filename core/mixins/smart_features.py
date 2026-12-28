@@ -1289,6 +1289,17 @@ class SmartFeaturesMixin:
             "quiet_hours_rgb_off": bool(self.settings.get("quiet_hours_rgb_off", True)),
         }
 
+    @staticmethod
+    def normalize_hhmm(raw: Any) -> Optional[str]:
+        """Normaliza '9:00' ou '09:00' para 'HH:MM' válido (00:00..23:59), ou retorna None."""
+        m = re.match(r"^\s*(\d{1,2})\s*:\s*(\d{2})\s*$", str(raw or ""))
+        if not m:
+            return None
+        hh, mm = int(m.group(1)), int(m.group(2))
+        if not (0 <= hh <= 23 and 0 <= mm <= 59):
+            return None
+        return f"{hh:02d}:{mm:02d}"
+
     def set_automation_triggers_config(self, **kwargs: Any) -> None:
         updates: Dict[str, Any] = {}
         if "low_battery_eco_enabled" in kwargs:
@@ -1296,8 +1307,10 @@ class SmartFeaturesMixin:
         if "low_battery_eco_threshold" in kwargs:
             updates["low_battery_eco_threshold"] = max(5, min(50, int(kwargs["low_battery_eco_threshold"])))
         for k in ("quiet_hours_start", "quiet_hours_end"):
-            if k in kwargs and re.match(r"^\d{2}:\d{2}$", str(kwargs[k]).strip()):
-                updates[k] = str(kwargs[k]).strip()
+            if k in kwargs:
+                norm_t = self.normalize_hhmm(kwargs[k])
+                if norm_t is not None:
+                    updates[k] = norm_t
         if "quiet_hours_enabled" in kwargs:
             updates["quiet_hours_enabled"] = bool(kwargs["quiet_hours_enabled"])
         if "quiet_hours_rgb_off" in kwargs:

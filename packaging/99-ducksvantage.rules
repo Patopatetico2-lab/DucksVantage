@@ -25,10 +25,9 @@ SUBSYSTEM=="powercap", ACTION=="add|change", RUN+="/bin/sh -c 'chmod 0666 /sys/c
 SUBSYSTEM=="power_supply", KERNEL=="BAT*", ACTION=="add|change", RUN+="/bin/sh -c 'chmod 0666 /sys/class/power_supply/%k/charge_types /sys/class/power_supply/%k/charge_control_start_threshold /sys/class/power_supply/%k/charge_control_end_threshold 2>/dev/null || true'"
 SUBSYSTEM=="pci", ACTION=="add|change", RUN+="/bin/sh -c 'chmod 0666 /sys/bus/pci/devices/*/power/control 2>/dev/null || true'"
 
-# 7. Dispositivos de Entrada de Teclado (Mapeamento da Tecla Copilot F8/F23, Ideapad extra buttons e Atalhos)
-SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_KEYBOARD}=="1", MODE="0644", GROUP="input"
-SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Ideapad extra buttons", MODE="0644", GROUP="input"
-SUBSYSTEM=="input", ACTION=="add|change", RUN+="/bin/sh -c 'chmod 0644 /dev/input/by-path/*kbd* /dev/input/by-path/*VPC* 2>/dev/null || true'"
+# 7. Dispositivos de Entrada de Teclado (Mapeamento da Tecla Copilot F8/F23, Ideapad extra buttons e Atalhos) — restrito à sessão ativa (uaccess)
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_KEYBOARD}=="1", MODE="0660", GROUP="input", TAG+="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Ideapad extra buttons", MODE="0660", GROUP="input", TAG+="uaccess"
 
 # 8. Atributos Térmicos e de Potência Lenovo WMI Other (CPU/GPU Temp Limits, PPT, AC Offset) e Curva PWM Hwmon
 SUBSYSTEM=="firmware-attributes", ACTION=="add|change", RUN+="/bin/sh -c 'chmod 0666 /sys/class/firmware-attributes/*/attributes/*/current_value 2>/dev/null || true'"

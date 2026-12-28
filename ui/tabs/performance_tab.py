@@ -617,6 +617,12 @@ class PerformanceTab(QWidget):
         preset_row.addWidget(self.btn_apply_tdp)
         s_layout.addLayout(preset_row)
 
+        self.lbl_tdp_feedback = QLabel("")
+        self.lbl_tdp_feedback.setWordWrap(True)
+        self.lbl_tdp_feedback.setStyleSheet(f"color: {ThemeTokens.STATUS_GREEN}; font-size: 10px; border: none;")
+        self.lbl_tdp_feedback.setVisible(False)
+        s_layout.addWidget(self.lbl_tdp_feedback)
+
         self.sliders_box.setVisible(feat.custom_tdp)
         tdp_layout.addWidget(self.sliders_box)
         self.tdp_card.setVisible(bool(self.backend.has_cooling_controls() or feat.custom_tdp))
@@ -907,7 +913,11 @@ class PerformanceTab(QWidget):
         if hasattr(self, "slider_manual_fan"):
             self.slider_manual_fan.setVisible(has_cont_fan)
             self.btn_apply_manual_fan.setVisible(has_cont_fan)
-            self.btn_boost_max_fan.setVisible(is_bin_boost)
+            # No Modo Básico evita duplicar os botões "Turbo Máximo"/"Automático" já presentes acima;
+            # no Modo Avançado mantém o controle direto explícito de boost binário.
+            self.btn_boost_max_fan.setVisible(bool(adv and is_bin_boost))
+            if hasattr(self, "btn_auto_manual_fan"):
+                self.btn_auto_manual_fan.setVisible(bool(has_cont_fan or (adv and is_bin_boost)))
         self.sw_custom_fan.setVisible(bool(adv and has_cont_fan))
         self.fan_curve_widget.setVisible(bool(adv and has_cont_fan))
         self.fc_curve_presets_widget.setVisible(bool(adv and has_cont_fan))
@@ -1231,11 +1241,16 @@ class PerformanceTab(QWidget):
         pl2 = self.slider_pl2.value()
         ok, msg = self.backend.set_cpu_tdp_limits(pl1, pl2)
         if not ok:
+            if hasattr(self, "lbl_tdp_feedback"):
+                self.lbl_tdp_feedback.setVisible(False)
             QMessageBox.warning(
                 self, "Permissão Necessária",
                 f"Não foi possível aplicar os limites TDP (PL1={pl1}W / PL2={pl2}W):\n{msg}",
             )
         else:
+            if hasattr(self, "lbl_tdp_feedback"):
+                self.lbl_tdp_feedback.setText(f"Limites TDP aplicados: PL1 {pl1} W / PL2 {pl2} W.")
+                self.lbl_tdp_feedback.setVisible(True)
             self.refresh_profile_state()
 
     def _on_turbo_toggled(self, enabled: bool):

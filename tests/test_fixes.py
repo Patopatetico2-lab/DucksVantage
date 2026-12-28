@@ -691,14 +691,19 @@ class TestDucksVantageFixes(unittest.TestCase):
         from core.permissions import UDEV_RULE_CONTENT
         with tempfile.TemporaryDirectory() as td:
             upath = os.path.join(td, "99-ducksvantage.rules")
+            mpath = os.path.join(td, "99-ducksvantage.conf")
             with open(upath, "w", encoding="utf-8") as fh:
                 fh.write(UDEV_RULE_CONTENT)
-            with patch("core.permissions.UDEV_RULE_PATH", upath):
+            with open(mpath, "w", encoding="utf-8") as fh:
+                fh.write("options lenovo_wmi_other expose_all_fans=1 relax_fan_constraint=1\n")
+            with patch("core.permissions.UDEV_RULE_PATH", upath), \
+                 patch("core.permissions.MODPROBE_CONF_PATH", mpath):
                 self.assertTrue(PermissionsManager.is_udev_rule_up_to_date())
 
             with open(upath, "w", encoding="utf-8") as fh:
                 fh.write("# old rule without platform-profile\n")
-            with patch("core.permissions.UDEV_RULE_PATH", upath):
+            with patch("core.permissions.UDEV_RULE_PATH", upath), \
+                 patch("core.permissions.MODPROBE_CONF_PATH", mpath):
                 self.assertFalse(PermissionsManager.is_udev_rule_up_to_date())
 
     # -------------------------------------------------------------------------

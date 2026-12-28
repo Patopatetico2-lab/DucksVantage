@@ -45,10 +45,9 @@ ACTION=="add|change", SUBSYSTEM=="cpu", RUN+="/bin/sh -c 'chmod 0666 /sys/device
 ACTION=="add|change", SUBSYSTEM=="powercap", RUN+="/bin/sh -c 'chmod 0666 /sys/class/powercap/intel-rapl*/constraint_*_power_limit_uw /sys/class/powercap/intel-rapl-mmio*/constraint_*_power_limit_uw 2>/dev/null || true'"
 ACTION=="add|change", SUBSYSTEM=="pci", RUN+="/bin/sh -c 'chmod 0666 /sys/bus/pci/devices/*/power/control 2>/dev/null || true'"
 
-# 7. Leitura de Eventos de Teclas Especiais (Tecla Copilot F8/F23, Ideapad extra buttons & Teclados)
-SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_KEYBOARD}=="1", MODE="0644"
-SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Ideapad extra buttons", MODE="0644"
-ACTION=="add|change", SUBSYSTEM=="input", RUN+="/bin/sh -c 'chmod 0644 /dev/input/by-path/*kbd* /dev/input/by-path/*VPC* 2>/dev/null || true'"
+# 7. Leitura de Eventos de Teclas Especiais (Tecla Copilot F8/F23, Ideapad extra buttons & Teclados) — restrito à sessão ativa (uaccess)
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_KEYBOARD}=="1", MODE="0660", GROUP="input", TAG+="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Ideapad extra buttons", MODE="0660", GROUP="input", TAG+="uaccess"
 
 # 8. Atributos Térmicos e de Potência Lenovo WMI Other (CPU/GPU Temp Limits, AC Offset, PPT, Overdrive) e Hwmon PWM
 ACTION=="add|change", SUBSYSTEM=="firmware-attributes", RUN+="/bin/sh -c 'chmod 0666 /sys/class/firmware-attributes/*/attributes/*/current_value 2>/dev/null || true'"
@@ -102,8 +101,10 @@ class PermissionsManager:
                 "fan*_target",
                 'SUBSYSTEM=="wmi"',
                 "charge_control_end_threshold",
+                'TAG+="uaccess"',
             )
-            has_udev = all(m in content for m in required_markers)
+            has_insecure_kbd = ('MODE="0644"' in content) or ("chmod 0644 /dev/input" in content)
+            has_udev = all(m in content for m in required_markers) and not has_insecure_kbd
             if os.path.exists("/sys/module/lenovo_wmi_other/parameters/expose_all_fans"):
                 return has_udev and os.path.exists(MODPROBE_CONF_PATH)
             return has_udev
@@ -152,13 +153,12 @@ class PermissionsManager:
             "chmod 0666 /sys/class/net/*/device/power/control 2>/dev/null || true",
             "chmod 0666 /sys/bus/usb/devices/*/power/wakeup 2>/dev/null || true",
             "chmod 0666 /sys/class/backlight/*/brightness 2>/dev/null || true",
-            "chmod 0644 /dev/input/by-path/*kbd* /dev/input/by-path/*VPC* 2>/dev/null || true",
         ]
 
         if custom_paths:
             for p in custom_paths:
-                if p:
-                    cmd_parts.append(f"chmod 0666 '{p}' 2>/dev/null || true")
+                if p and PermissionsManager._is_allowed_sysfs_path(p):
+                    cmd_parts.append(f"chmod 0666 {shlex.quote(p)} 2>/dev/null || true")
 
         full_cmd = " && ".join(cmd_parts)
 
@@ -221,14 +221,14 @@ class PermissionsManager:
                 q_val = shlex.quote(clean_val)
                 q_path = shlex.quote(path)
                 cmd = f"printf '%s' {q_val} > {q_path} && chmod 0666 {q_path}"
-                res = subprocess.run(["pkexec", "sh", "-c", cmd], capture_output=True, text=True, timeout=10)
+                res = subprocess.run(["pkexec", "sh", "-c", cmd], capture_output=True, text=True, timeout=60)
                 if res.returncode == 0:
                     return True, "Aplicado via elevação Polkit (permissão liberada para a sessão)."
                 return False, f"Elevação cancelada ou recusada: {res.stderr.strip()}"
             except Exception as e:
                 return False, f"Falha ao executar pkexec: {e}"
 
-        return False, f"Permissão negada em {path}. Clique em 'Reparar Permissões UDEV' na aba Sobre."
+        return False, f"Permissão negada em {path}. Clique em 'Configurar Acesso Sem Senha' em Config. & Sistema → Hardware & Permissões."
 
     @staticmethod
     def write_multiple_sysfs_values(pairs: List[Tuple[str, str]], allow_elevation: bool = True) -> Tuple[bool, str]:
@@ -265,14 +265,14 @@ class PermissionsManager:
                     f"printf '%s' {shlex.quote(val)} > {shlex.quote(path)} && chmod 0666 {shlex.quote(path)}"
                     for path, val in valid_pairs
                 ]
-                res = subprocess.run(["pkexec", "sh", "-c", " && ".join(cmds)], capture_output=True, text=True, timeout=10)
+                res = subprocess.run(["pkexec", "sh", "-c", " && ".join(cmds)], capture_output=True, text=True, timeout=60)
                 if res.returncode == 0:
                     return True, "Limites aplicados via Polkit e liberados para a sessão."
                 return False, f"Elevação recusada: {res.stderr.strip()}"
             except Exception as e:
                 return False, f"Falha no pkexec: {e}"
 
-        return False, "Sem permissão de escrita nos nós de potência. Repare as regras UDEV na aba Sobre."
+        return False, "Sem permissão de escrita nos nós de potência. Configure o acesso em Config. & Sistema → Hardware & Permissões."
 
     @staticmethod
     def write_cpu_governor_all(governor: str, allow_elevation: bool = True) -> Tuple[bool, str]:
@@ -296,15 +296,16 @@ class PermissionsManager:
 
         if shutil.which("pkexec"):
             try:
+                q_gov = shlex.quote(clean_gov)
                 cmd = (
                     f"for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do "
-                    f"echo '{clean_gov}' > \"$f\"; chmod 0666 \"$f\"; done"
+                    f"printf '%s' {q_gov} > \"$f\"; chmod 0666 \"$f\"; done"
                 )
-                res = subprocess.run(["pkexec", "sh", "-c", cmd], capture_output=True, text=True, timeout=10)
+                res = subprocess.run(["pkexec", "sh", "-c", cmd], capture_output=True, text=True, timeout=60)
                 if res.returncode == 0:
                     return True, f"Governor '{clean_gov}' aplicado em todos os núcleos."
                 return False, f"Elevação cancelada: {res.stderr.strip()}"
             except Exception as e:
                 return False, f"Falha no pkexec: {e}"
 
-        return False, "Sem permissão para alterar o CPU Governor. Repare as regras UDEV na aba Sobre."
+        return False, "Sem permissão para alterar o CPU Governor. Configure o acesso em Config. & Sistema → Hardware & Permissões."

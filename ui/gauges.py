@@ -45,6 +45,11 @@ class CircularGauge(QWidget):
             self.title = new_title
             self.update()
 
+    def set_colors(self, grad_start: str, grad_end: str):
+        self.color_start = QColor(grad_start)
+        self.color_end = QColor(grad_end)
+        self.update()
+
     def set_data(
         self,
         percent: float,
@@ -182,6 +187,20 @@ class HardwareGaugesCard(QFrame):
         gauges_row.addWidget(self.ram_gauge)
 
         layout.addLayout(gauges_row)
+
+    def refresh_theme_styles(self):
+        """Atualiza cores da borda do card e gradientes dos medidores quando o tema muda."""
+        self.setStyleSheet(f"""
+            HardwareGaugesCard {{
+                background-color: {ThemeTokens.BG_CARD};
+                border: 1px solid {ThemeTokens.BORDER_DEFAULT};
+                border-radius: {ThemeTokens.RADIUS_CARD}px;
+            }}
+        """)
+        self.cpu_gauge.set_colors(ThemeTokens.GRAD_CPU[0], ThemeTokens.GRAD_CPU[1])
+        self.gpu_gauge.set_colors(ThemeTokens.GRAD_GPU[0], ThemeTokens.GRAD_GPU[1])
+        self.ram_gauge.set_colors(ThemeTokens.GRAD_RAM[0], ThemeTokens.GRAD_RAM[1])
+        self.update()
 
     def update_metrics(self, cpu, gpu, ram):
         """Atualiza os 3 medidores com leitura direta e concisa."""
