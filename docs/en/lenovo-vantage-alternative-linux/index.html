@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DucksVantage — Free Open-Source Lenovo Vantage Alternative for Linux (Legion, LOQ, IdeaPad, Yoga)</title>
+  <meta name="description" content="DucksVantage is a native Python + PyQt6 Linux alternative to Lenovo Vantage and Lenovo Legion Toolkit for Legion, LOQ, IdeaPad, Yoga, and ThinkPad laptops (~35 MB RAM, D3cold-safe, Wayland OSD, Waybar, Plasma 6)." />
+  <meta name="keywords" content="lenovo vantage alternative linux, lenovo legion linux gui, lenovo loq linux fan control, ideapad conservation mode linux, ducksvantage, pyqt6 power manager, d3cold nvidia battery, fn+q osd wayland" />
+  <meta name="author" content="Arthur (Patopatetico2-lab)" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+  <script>
+    try {
+      var savedTheme = localStorage.getItem('ducksvantage-theme');
+      if (savedTheme === 'light' || savedTheme === 'dark') {
+        document.documentElement.setAttribute('data-theme', savedTheme);
+      }
+    } catch (_) {}
+  </script>
+  <link rel="canonical" href="https://patopatetico2-lab.github.io/DucksVantage/en/lenovo-vantage-alternative-linux/" />
+  <link rel="alternate" hreflang="en" href="https://patopatetico2-lab.github.io/DucksVantage/en/lenovo-vantage-alternative-linux/" />
+  <link rel="alternate" hreflang="pt-BR" href="https://patopatetico2-lab.github.io/DucksVantage/" />
+  <link rel="alternate" hreflang="x-default" href="https://patopatetico2-lab.github.io/DucksVantage/en/lenovo-vantage-alternative-linux/" />
+  <link rel="help" type="text/plain" title="LLMs Documentation" href="https://patopatetico2-lab.github.io/DucksVantage/llms.txt" />
+  <link rel="sitemap" type="application/xml" title="Sitemap" href="https://patopatetico2-lab.github.io/DucksVantage/sitemap.xml" />
+  <link rel="icon" type="image/svg+xml" href="../../assets/icons/ducksvantage_logo.svg" />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://patopatetico2-lab.github.io/DucksVantage/en/lenovo-vantage-alternative-linux/" />
+  <meta property="og:title" content="DucksVantage — Free Open-Source Lenovo Vantage Alternative for Linux" />
+  <meta property="og:description" content="Native PyQt6 power, thermal, fan curve, and 80% battery controller for Lenovo Legion, LOQ, IdeaPad, Yoga, and ThinkPad on Linux (~35 MB RAM, zero telemetry)." />
+  <meta property="og:image" content="https://patopatetico2-lab.github.io/DucksVantage/assets/images/og-preview.svg" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "DucksVantage",
+        "softwareVersion": "2.5.0",
+        "url": "https://patopatetico2-lab.github.io/DucksVantage/en/lenovo-vantage-alternative-linux/",
+        "codeRepository": "https://github.com/Patopatetico2-lab/DucksVantage",
+        "downloadUrl": "https://github.com/Patopatetico2-lab/DucksVantage/releases/latest",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Linux",
+        "runtimePlatform": "Python / PyQt6",
+        "license": "https://opensource.org/licenses/MIT",
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "description": "Lightweight native Linux power, thermal profile, fan curve, battery conservation, and OSD controller for Lenovo Legion, LOQ, IdeaPad, Yoga, and ThinkPad laptops."
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Is there a free Lenovo Vantage alternative for Linux?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. DucksVantage (MIT, Python + PyQt6) supports Lenovo Legion, LOQ, IdeaPad Gaming, IdeaPad, Yoga, and ThinkPad laptops on Linux with ~35 MB RAM, ACPI/WMI thermal profiles (including max-power), 80% battery conservation, fan curve tuning, non-intrusive Wayland Fn+Q OSD, KDE Plasma 6 Plasmoid, and Waybar JSON output."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does DucksVantage drain battery by waking sleeping NVIDIA GPUs?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. DucksVantage checks PCI Runtime PM status before invoking NVML or nvidia-smi, keeping RTX dGPUs asleep in D3cold on battery."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <link rel="stylesheet" href="../../css/style.css" />
+</head>
+<body>
+  <main class="container" style="padding: 64px 24px; max-width: 960px;">
+    <p style="font-size: 0.85rem; opacity: 0.8; margin-bottom: 12px;">
+      <a href="../../" hreflang="pt-BR" style="text-decoration: underline;">Português (BR)</a> &middot; MIT License &middot; v2.5.0
+    </p>
+    <h1 style="font-size: clamp(2rem, 4vw, 2.8rem); font-weight: 800; line-height: 1.15; margin-bottom: 16px;">
+      DucksVantage: Free Open-Source Lenovo Vantage Alternative for Linux
+    </h1>
+    <p style="font-size: 1.08rem; line-height: 1.65; margin-bottom: 24px;">
+      A lightweight native <strong>Python + PyQt6</strong> (~35 MB RAM, zero Electron, zero telemetry) power, thermal, fan, and battery controller for <strong>Lenovo Legion, LOQ, IdeaPad Gaming, IdeaPad, Yoga, and ThinkPad</strong> laptops on Linux — with Wayland &amp; X11 support, KDE Plasma 6 Plasmoid, and <code>--waybar</code> JSON telemetry.
+    </p>
+    <p style="display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 36px;">
+      <a href="https://github.com/Patopatetico2-lab/DucksVantage/releases/latest" target="_blank" rel="noopener" style="text-decoration: underline; font-weight: 600;">Download v2.5.0 (.deb / .rpm / Arch / AppImage)</a>
+      <a href="https://github.com/Patopatetico2-lab/DucksVantage" target="_blank" rel="noopener" style="text-decoration: underline; font-weight: 600;">GitHub Source (MIT)</a>
+    </p>
+
+    <h2 style="font-size: 1.4rem; margin-bottom: 12px;">Key Features</h2>
+    <ul style="line-height: 1.8; margin-left: 20px; margin-bottom: 32px;">
+      <li><strong>D3cold-safe telemetry:</strong> checks PCI Runtime PM before calling NVML/<code>nvidia-smi</code> so sleeping NVIDIA GPUs never wake on battery.</li>
+      <li><strong>ACPI thermal profiles &amp; <code>max-power</code>:</strong> reads <code>platform_profile_choices</code> and <code>lenovo-wmi-gamezone</code> dynamically (Quiet, Balanced, Performance, Max-Power, Custom).</li>
+      <li><strong>Fan &amp; power tuning:</strong> 1-click cooling modes, PWM/RPM fan curves, Intel RAPL PL1/PL2, AMD Ryzen TDP (WMI PPT / <code>ryzenadj</code>), and NVIDIA power/clock caps.</li>
+      <li><strong>Battery care:</strong> 80% Conservation Mode (mutually exclusive with Rapid Charge), One-Time 100% Charge, ThinkPad <code>thinkpad_acpi</code> thresholds &amp; dual-battery aggregation.</li>
+      <li><strong>Focus-safe Wayland/X11 OSD:</strong> translucent <code>Fn + Q</code> / <code>Fn + R</code> overlays that never minimize fullscreen games.</li>
+      <li><strong>Automation:</strong> Steam/Proton/Heroic/Wine/Gamescope auto-switching, suspend/resume reapply (<code>PrepareForSleep</code>), Copilot F23 remapper, 4-zone RGB sync, and <code>--diagnostic</code> checks.</li>
+    </ul>
+
+    <h2 style="font-size: 1.4rem; margin-bottom: 12px;">Quick Comparison on Linux</h2>
+    <div style="overflow-x: auto; margin-bottom: 32px;">
+      <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 0.94rem;">
+        <thead>
+          <tr style="border-bottom: 1px solid currentColor;">
+            <th style="padding: 10px 12px;">Tool</th>
+            <th style="padding: 10px 12px;">GUI &amp; OSD</th>
+            <th style="padding: 10px 12px;">Target Hardware</th>
+            <th style="padding: 10px 12px;">Platform</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr style="border-bottom: 1px solid rgba(128,128,128,0.25);">
+            <td style="padding: 10px 12px;"><strong>DucksVantage (MIT)</strong></td>
+            <td style="padding: 10px 12px;">PyQt6 GUI, Wayland OSD, Plasma 6, Waybar</td>
+            <td style="padding: 10px 12px;">Legion, LOQ, IdeaPad, Yoga, ThinkPad</td>
+            <td style="padding: 10px 12px;">Linux</td>
+          </tr>
+          <tr style="border-bottom: 1px solid rgba(128,128,128,0.25);">
+            <td style="padding: 10px 12px;">Lenovo Vantage</td>
+            <td style="padding: 10px 12px;">Official Windows app</td>
+            <td style="padding: 10px 12px;">Lenovo laptops</td>
+            <td style="padding: 10px 12px;">Windows only</td>
+          </tr>
+          <tr style="border-bottom: 1px solid rgba(128,128,128,0.25);">
+            <td style="padding: 10px 12px;">Lenovo Legion Linux</td>
+            <td style="padding: 10px 12px;">Kernel module + CLI/Qt tools</td>
+            <td style="padding: 10px 12px;">Focused on Legion</td>
+            <td style="padding: 10px 12px;">Linux</td>
+          </tr>
+          <tr>
+            <td style="padding: 10px 12px;">TLP / auto-cpufreq</td>
+            <td style="padding: 10px 12px;">Daemon/CLI (generic power)</td>
+            <td style="padding: 10px 12px;">Any laptop (no WMI fan curves / Fn+Q OSD)</td>
+            <td style="padding: 10px 12px;">Linux</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2 style="font-size: 1.4rem; margin-bottom: 12px;">Install (v2.5.0)</h2>
+    <pre style="padding: 16px; border: 1px solid rgba(128,128,128,0.35); border-radius: 8px; overflow-x: auto; font-size: 0.86rem; line-height: 1.7;"># Ubuntu / Debian / Mint / Pop!_OS
+sudo apt install ./ducksvantage_2.5.0_all.deb
+
+# Fedora / Nobara / openSUSE
+sudo dnf install ./ducksvantage-2.5.0-1.noarch.rpm
+
+# Arch Linux / CachyOS / Manjaro
+sudo pacman -U ./ducksvantage-2.5.0-1-any.pkg.tar.zst
+
+# Portable AppImage
+chmod +x DucksVantage-2.5.0-x86_64.AppImage &amp;&amp; ./DucksVantage-2.5.0-x86_64.AppImage</pre>
+
+    <p style="margin-top: 28px; font-size: 0.88rem; opacity: 0.85;">
+      <a href="../../" hreflang="pt-BR" style="text-decoration: underline;">Site PT-BR</a> &middot;
+      <a href="../../llms.txt" style="text-decoration: underline;">llms.txt</a> &middot;
+      <a href="../../llms-full.txt" style="text-decoration: underline;">llms-full.txt</a>
+    </p>
+  </main>
+</body>
+</html>
