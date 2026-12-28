@@ -21,6 +21,8 @@
   <b>Português (BR)</b> • <a href="README.en.md">English Version</a> • <a href="https://patopatetico2-lab.github.io/DucksVantage/">Site Oficial</a>
 </p>
 
+> **English summary:** **DucksVantage** (`v2.6.0`, MIT) is a free, open-source **Python + PyQt6** Lenovo Vantage & Legion Toolkit alternative for **Lenovo Legion, LOQ, IdeaPad Gaming, IdeaPad, Yoga, and ThinkPad** laptops on Linux (~35 MB RAM, no Electron, `D3cold`-safe NVIDIA telemetry, `max-power`/fan curves, 80% Conservation Mode, focus-safe Wayland `Fn+Q` OSD, KDE Plasma 6 Plasmoid, and `--waybar` JSON). See [English Guide & Comparison](https://patopatetico2-lab.github.io/DucksVantage/en/lenovo-vantage-alternative-linux/) or [README.en.md](README.en.md).
+
 ---
 
 Se você tem um Lenovo Legion, LOQ ou IdeaPad rodando Linux, provavelmente já passou pela mesma situação: no Windows o Lenovo Vantage é pesado pra caramba e cheio de propaganda, mas quando você formata pro Linux acaba sentindo falta de travar a bateria em 80% ou ver qual modo térmico entrou quando aperta `Fn + Q`.

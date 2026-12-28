@@ -27,7 +27,7 @@
   <meta property="og:url" content="https://patopatetico2-lab.github.io/DucksVantage/en/lenovo-vantage-alternative-linux/" />
   <meta property="og:title" content="DucksVantage — Free Open-Source Lenovo Vantage Alternative for Linux" />
   <meta property="og:description" content="Native PyQt6 power, thermal, fan curve, and 80% battery controller for Lenovo Legion, LOQ, IdeaPad, Yoga, and ThinkPad on Linux (~35 MB RAM, zero telemetry)." />
-  <meta property="og:image" content="https://patopatetico2-lab.github.io/DucksVantage/assets/images/og-preview.svg" />
+  <meta property="og:image" content="https://patopatetico2-lab.github.io/DucksVantage/assets/screenshots/01-dashboard.png" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -35,7 +35,7 @@
       {
         "@type": "SoftwareApplication",
         "name": "DucksVantage",
-        "softwareVersion": "2.5.0",
+        "softwareVersion": "2.6.0",
         "url": "https://patopatetico2-lab.github.io/DucksVantage/en/lenovo-vantage-alternative-linux/",
         "codeRepository": "https://github.com/Patopatetico2-lab/DucksVantage",
         "downloadUrl": "https://github.com/Patopatetico2-lab/DucksVantage/releases/latest",
@@ -76,7 +76,9 @@
 <body>
   <main class="container" style="padding: 64px 24px; max-width: 960px;">
     <p style="font-size: 0.85rem; opacity: 0.8; margin-bottom: 12px;">
-      <a href="../../" hreflang="pt-BR" style="text-decoration: underline;">Português (BR)</a> &middot; MIT License &middot; v2.5.0
+      <a href="../../" hreflang="pt-BR" style="text-decoration: underline;">Português (BR)</a> &middot;
+      <a href="../../alternativa-lenovo-vantage-linux/" hreflang="pt-BR" style="text-decoration: underline;">Comparação (PT-BR)</a> &middot;
+      MIT License &middot; v2.6.0
     </p>
     <h1 style="font-size: clamp(2rem, 4vw, 2.8rem); font-weight: 800; line-height: 1.15; margin-bottom: 16px;">
       DucksVantage: Free Open-Source Lenovo Vantage Alternative for Linux
@@ -85,7 +87,7 @@
       A lightweight native <strong>Python + PyQt6</strong> (~35 MB RAM, zero Electron, zero telemetry) power, thermal, fan, and battery controller for <strong>Lenovo Legion, LOQ, IdeaPad Gaming, IdeaPad, Yoga, and ThinkPad</strong> laptops on Linux — with Wayland &amp; X11 support, KDE Plasma 6 Plasmoid, and <code>--waybar</code> JSON telemetry.
     </p>
     <p style="display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 36px;">
-      <a href="https://github.com/Patopatetico2-lab/DucksVantage/releases/latest" target="_blank" rel="noopener" style="text-decoration: underline; font-weight: 600;">Download v2.5.0 (.deb / .rpm / Arch / AppImage)</a>
+      <a href="https://github.com/Patopatetico2-lab/DucksVantage/releases/latest" target="_blank" rel="noopener" style="text-decoration: underline; font-weight: 600;">Download v2.6.0 (.deb / .rpm / Arch / AppImage)</a>
       <a href="https://github.com/Patopatetico2-lab/DucksVantage" target="_blank" rel="noopener" style="text-decoration: underline; font-weight: 600;">GitHub Source (MIT)</a>
     </p>
 
@@ -139,21 +141,26 @@
       </table>
     </div>
 
-    <h2 style="font-size: 1.4rem; margin-bottom: 12px;">Install (v2.5.0)</h2>
+    <h2 style="font-size: 1.4rem; margin-bottom: 12px;">Install (v2.6.0)</h2>
     <pre style="padding: 16px; border: 1px solid rgba(128,128,128,0.35); border-radius: 8px; overflow-x: auto; font-size: 0.86rem; line-height: 1.7;"># Ubuntu / Debian / Mint / Pop!_OS
-sudo apt install ./ducksvantage_2.5.0_all.deb
+sudo apt install ./ducksvantage_2.6.0_all.deb
 
-# Fedora / Nobara / openSUSE
-sudo dnf install ./ducksvantage-2.5.0-1.noarch.rpm
+# Fedora / Nobara
+sudo dnf install ./ducksvantage-2.6.0-1.noarch.rpm
+
+# openSUSE (Tumbleweed / Leap)
+sudo zypper install ./ducksvantage-2.6.0-1.noarch.rpm
 
 # Arch Linux / CachyOS / Manjaro
-sudo pacman -U ./ducksvantage-2.5.0-1-any.pkg.tar.zst
+sudo pacman -U ./ducksvantage-2.6.0-1-any.pkg.tar.zst
 
 # Portable AppImage
-chmod +x DucksVantage-2.5.0-x86_64.AppImage &amp;&amp; ./DucksVantage-2.5.0-x86_64.AppImage</pre>
+chmod +x DucksVantage-2.6.0-x86_64.AppImage &amp;&amp; ./DucksVantage-2.6.0-x86_64.AppImage</pre>
 
     <p style="margin-top: 28px; font-size: 0.88rem; opacity: 0.85;">
       <a href="../../" hreflang="pt-BR" style="text-decoration: underline;">Site PT-BR</a> &middot;
+      <a href="../../alternativa-lenovo-vantage-linux/" hreflang="pt-BR" style="text-decoration: underline;">Comparação PT-BR</a> &middot;
+      <a href="../nvidia-d3cold-wayland-osd-lenovo-linux/" style="text-decoration: underline;">D3cold &amp; Wayland OSD Guide</a> &middot;
       <a href="../../llms.txt" style="text-decoration: underline;">llms.txt</a> &middot;
       <a href="../../llms-full.txt" style="text-decoration: underline;">llms-full.txt</a>
     </p>

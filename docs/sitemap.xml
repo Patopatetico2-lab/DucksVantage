@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+<urlset xmlns="http://www.w3.org/schemas/sitemap/0.9"
         xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://patopatetico2-lab.github.io/DucksVantage/</loc>
@@ -11,12 +11,30 @@
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://patopatetico2-lab.github.io/DucksVantage/en/lenovo-vantage-alternative-linux/</loc>
+    <loc>https://patopatetico2-lab.github.io/DucksVantage/alternativa-lenovo-vantage-linux/</loc>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://patopatetico2-lab.github.io/DucksVantage/alternativa-lenovo-vantage-linux/" />
     <xhtml:link rel="alternate" hreflang="en" href="https://patopatetico2-lab.github.io/DucksVantage/en/lenovo-vantage-alternative-linux/" />
-    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://patopatetico2-lab.github.io/DucksVantage/" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://patopatetico2-lab.github.io/DucksVantage/en/lenovo-vantage-alternative-linux/" />
     <lastmod>2026-12-28</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://patopatetico2-lab.github.io/DucksVantage/en/lenovo-vantage-alternative-linux/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://patopatetico2-lab.github.io/DucksVantage/en/lenovo-vantage-alternative-linux/" />
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://patopatetico2-lab.github.io/DucksVantage/alternativa-lenovo-vantage-linux/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://patopatetico2-lab.github.io/DucksVantage/en/lenovo-vantage-alternative-linux/" />
+    <lastmod>2026-12-28</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://patopatetico2-lab.github.io/DucksVantage/en/nvidia-d3cold-wayland-osd-lenovo-linux/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://patopatetico2-lab.github.io/DucksVantage/en/nvidia-d3cold-wayland-osd-lenovo-linux/" />
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://patopatetico2-lab.github.io/DucksVantage/alternativa-lenovo-vantage-linux/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://patopatetico2-lab.github.io/DucksVantage/en/nvidia-d3cold-wayland-osd-lenovo-linux/" />
+    <lastmod>2026-12-28</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
   </url>
 </urlset>

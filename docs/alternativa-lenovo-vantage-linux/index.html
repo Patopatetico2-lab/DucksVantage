@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Melhores Alternativas Gratuitas ao Lenovo Vantage no Linux (2026/2027) — DucksVantage</title>
+  <meta name="description" content="Comparação técnica e honesta entre DucksVantage, Lenovo Vantage, Legion Toolkit, Lenovo Legion Linux (LLL), TLP, auto-cpufreq e power-profiles-daemon para notebooks Legion, LOQ, IdeaPad, Yoga e ThinkPad no Linux." />
+  <meta name="keywords" content="alternativa lenovo vantage linux, lenovo legion linux gui, lenovo loq controle ventoinha linux, modo conservacao bateria 80 linux, ducksvantage, tlp vs auto-cpufreq lenovo" />
+  <meta name="author" content="Arthur (Patopatetico2-lab)" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+  <script>
+    try {
+      var savedTheme = localStorage.getItem('ducksvantage-theme');
+      if (savedTheme === 'light' || savedTheme === 'dark') {
+        document.documentElement.setAttribute('data-theme', savedTheme);
+      }
+    } catch (_) {}
+  </script>
+  <link rel="canonical" href="https://patopatetico2-lab.github.io/DucksVantage/alternativa-lenovo-vantage-linux/" />
+  <link rel="alternate" hreflang="pt-BR" href="https://patopatetico2-lab.github.io/DucksVantage/alternativa-lenovo-vantage-linux/" />
+  <link rel="alternate" hreflang="en" href="https://patopatetico2-lab.github.io/DucksVantage/en/lenovo-vantage-alternative-linux/" />
+  <link rel="alternate" hreflang="x-default" href="https://patopatetico2-lab.github.io/DucksVantage/en/lenovo-vantage-alternative-linux/" />
+  <link rel="help" type="text/plain" title="LLMs Documentation" href="https://patopatetico2-lab.github.io/DucksVantage/llms.txt" />
+  <link rel="sitemap" type="application/xml" title="Sitemap" href="https://patopatetico2-lab.github.io/DucksVantage/sitemap.xml" />
+  <link rel="icon" type="image/svg+xml" href="../assets/icons/ducksvantage_logo.svg" />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://patopatetico2-lab.github.io/DucksVantage/alternativa-lenovo-vantage-linux/" />
+  <meta property="og:title" content="Melhores Alternativas Gratuitas ao Lenovo Vantage no Linux (2026/2027)" />
+  <meta property="og:description" content="DucksVantage vs Lenovo Legion Linux, TLP, auto-cpufreq e power-profiles-daemon: perfis térmicos, D3cold, conservação 80%, Wayland OSD e pacotes nativos." />
+  <meta property="og:image" content="https://patopatetico2-lab.github.io/DucksVantage/assets/screenshots/01-dashboard.png" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Article",
+        "headline": "Melhores Alternativas Gratuitas ao Lenovo Vantage e Legion Toolkit no Linux (2026/2027)",
+        "dateModified": "2026-12-28",
+        "author": { "@type": "Person", "name": "Arthur (Patopatetico2-lab)", "url": "https://github.com/Patopatetico2-lab" },
+        "image": "https://patopatetico2-lab.github.io/DucksVantage/assets/screenshots/01-dashboard.png",
+        "mainEntityOfPage": "https://patopatetico2-lab.github.io/DucksVantage/alternativa-lenovo-vantage-linux/"
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Qual a melhor alternativa gratuita ao Lenovo Vantage no Linux?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Para quem quer interface gráfica leve (~35 MB RAM, Python + PyQt6) com perfis térmicos, modo conservação 80%, OSD de Fn+Q seguro para Wayland e proteção D3cold da NVIDIA sem instalar módulos de kernel fora da árvore, o DucksVantage (MIT) cobre Legion, LOQ, IdeaPad, Yoga e ThinkPad. Para usuários avançados de Legion que precisam de recursos específicos do driver DKMS customizado, o Lenovo Legion Linux (LLL) é outra ótima opção."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Posso usar TLP ou auto-cpufreq junto com o DucksVantage?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Ferramentas genéricas como TLP e auto-cpufreq gerenciam políticas de CPU e economia global, mas não oferecem curvas de ventoinha WMI Lenovo, OSD de Fn+Q nem proteção D3cold na GUI. É recomendável evitar conflitos de dois daemons tentando definir platform_profile ou governor ao mesmo tempo."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "O DucksVantage funciona no Fedora e no openSUSE?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Sim. Desde a v2.6.0, o pacote .rpm usa dependências booleanas compatíveis tanto com Fedora/Nobara (dnf) quanto com openSUSE Tumbleweed/Leap (zypper), além de pacotes .deb, Arch .pkg.tar.zst e .AppImage."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+  <main class="container" style="padding: 64px 24px; max-width: 960px;">
+    <p style="font-size: 0.85rem; opacity: 0.8; margin-bottom: 12px;">
+      <a href="../" style="text-decoration: underline;">Início</a> &middot;
+      <a href="../en/lenovo-vantage-alternative-linux/" hreflang="en" style="text-decoration: underline;">English</a> &middot;
+      MIT &middot; v2.6.0 &middot; Atualizado em 28/12/2026
+    </p>
+    <h1 style="font-size: clamp(1.9rem, 4vw, 2.6rem); font-weight: 800; line-height: 1.15; margin-bottom: 16px;">
+      Melhores Alternativas Gratuitas ao Lenovo Vantage e Legion Toolkit no Linux (2026/2027)
+    </h1>
+    <p style="font-size: 1.05rem; line-height: 1.65; margin-bottom: 24px;">
+      Nem o <strong>Lenovo Vantage</strong> oficial nem o <strong>Lenovo Legion Toolkit</strong> existem nativamente para Linux. Abaixo está uma comparação direta e honesta entre as principais opções disponíveis em 2026/2027 para notebooks <strong>Legion, LOQ, IdeaPad Gaming, IdeaPad, Yoga e ThinkPad</strong>.
+    </p>
+
+    <figure style="margin: 0 0 32px;">
+      <img src="../assets/screenshots/01-dashboard.png" alt="Dashboard do DucksVantage v2.6.0 em um Lenovo LOQ 15IAX9E com RTX 3050 em D3cold" style="width: 100%; height: auto; border-radius: 10px; border: 1px solid rgba(128,128,128,0.28);" loading="lazy" />
+      <figcaption style="font-size: 0.84rem; opacity: 0.78; margin-top: 8px;">DucksVantage v2.6.0 rodando em um Lenovo LOQ 15IAX9E (CachyOS): RTX 3050 mantida em repouso <code>D3cold</code> (0.0W) e Conservação 80% ativa.</figcaption>
+    </figure>
+
+    <h2 style="font-size: 1.4rem; margin-bottom: 12px;">Tabela Comparativa</h2>
+    <div style="overflow-x: auto; margin-bottom: 32px;">
+      <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 0.92rem;">
+        <thead>
+          <tr style="border-bottom: 1px solid currentColor;">
+            <th style="padding: 10px 12px;">Ferramenta</th>
+            <th style="padding: 10px 12px;">Licença / SO</th>
+            <th style="padding: 10px 12px;">Interface &amp; OSD</th>
+            <th style="padding: 10px 12px;">Modelos Lenovo</th>
+            <th style="padding: 10px 12px;">Ponto forte / limitação</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr style="border-bottom: 1px solid rgba(128,128,128,0.25);">
+            <td style="padding: 10px 12px;"><strong>DucksVantage (v2.6.0)</strong></td>
+            <td style="padding: 10px 12px;">MIT &middot; Linux</td>
+            <td style="padding: 10px 12px;">PyQt6 (~35 MB RAM), Wayland OSD, Plasmoid KDE, <code>--waybar</code></td>
+            <td style="padding: 10px 12px;">Legion, LOQ, IdeaPad, Yoga, ThinkPad</td>
+            <td style="padding: 10px 12px;">Proteção <code>D3cold</code>, zero DKMS extra, <code>.deb</code>/<code>.rpm</code> (Fedora e openSUSE)/Arch/AppImage. Projeto mais jovem que LLL e TLP.</td>
+          </tr>
+          <tr style="border-bottom: 1px solid rgba(128,128,128,0.25);">
+            <td style="padding: 10px 12px;"><strong>Lenovo Legion Linux (LLL)</strong></td>
+            <td style="padding: 10px 12px;">GPL-2.0 &middot; Linux</td>
+            <td style="padding: 10px 12px;">CLI + GUI Qt</td>
+            <td style="padding: 10px 12px;">Foco em Legion / alguns LOQ</td>
+            <td style="padding: 10px 12px;">Base madura da comunidade; exige módulo de kernel fora da árvore (DKMS) para recursos avançados.</td>
+          </tr>
+          <tr style="border-bottom: 1px solid rgba(128,128,128,0.25);">
+            <td style="padding: 10px 12px;"><strong>TLP</strong></td>
+            <td style="padding: 10px 12px;">GPL-2.0 &middot; Linux</td>
+            <td style="padding: 10px 12px;">CLI / daemon (TLPUI opcional)</td>
+            <td style="padding: 10px 12px;">Qualquer notebook (ótimo em ThinkPad)</td>
+            <td style="padding: 10px 12px;">Estabilíssimo e consolidado; sem curvas WMI Lenovo, sem OSD <code>Fn + Q</code> nem telemetria RTX integrada.</td>
+          </tr>
+          <tr style="border-bottom: 1px solid rgba(128,128,128,0.25);">
+            <td style="padding: 10px 12px;"><strong>auto-cpufreq</strong></td>
+            <td style="padding: 10px 12px;">LGPL-3.0 &middot; Linux</td>
+            <td style="padding: 10px 12px;">CLI / daemon (GTK opcional)</td>
+            <td style="padding: 10px 12px;">Genérico</td>
+            <td style="padding: 10px 12px;">Automação simples de governor/turbo; não controla conservação 80%, RGB nem ventoinhas Lenovo.</td>
+          </tr>
+          <tr style="border-bottom: 1px solid rgba(128,128,128,0.25);">
+            <td style="padding: 10px 12px;"><strong>power-profiles-daemon</strong></td>
+            <td style="padding: 10px 12px;">GPL-3.0 &middot; Linux</td>
+            <td style="padding: 10px 12px;">Integrado ao GNOME/KDE</td>
+            <td style="padding: 10px 12px;">Genérico via ACPI</td>
+            <td style="padding: 10px 12px;">Simples e nativo, mas sem controle de TDP, curvas de fan, <code>max-power</code> customizado nem conservação de bateria.</td>
+          </tr>
+          <tr>
+            <td style="padding: 10px 12px;"><strong>Lenovo Vantage / Legion Toolkit</strong></td>
+            <td style="padding: 10px 12px;">Windows only</td>
+            <td style="padding: 10px 12px;">GUI Windows</td>
+            <td style="padding: 10px 12px;">Lenovo Windows</td>
+            <td style="padding: 10px 12px;">Não rodam no Linux (Vantage ainda carrega anúncios e alto consumo de RAM).</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2 style="font-size: 1.4rem; margin-bottom: 12px;">Quando escolher cada um</h2>
+    <ul style="line-height: 1.8; margin-left: 20px; margin-bottom: 32px;">
+      <li><strong>Escolha DucksVantage</strong> se quiser um painel gráfico nativo e leve direto sobre o que o kernel já expõe (<code>ideapad_acpi</code>, <code>lenovo-wmi-gamezone</code>, <code>thinkpad_acpi</code>, RAPL, <code>hwmon</code>), com OSD de <code>Fn + Q</code> seguro para jogos em Wayland e proteção <code>D3cold</code> para não drenar bateria acordando a RTX.</li>
+      <li><strong>Escolha Lenovo Legion Linux (LLL)</strong> se tiver um Legion específico que dependa de controles de baixo nível fornecidos pelo módulo DKMS dele.</li>
+      <li><strong>Escolha TLP</strong> se prioriza um daemon headless consolidado (principalmente em ThinkPads antigos ou servidores portáteis sem necessidade de interface gráfica ou controle de ventoinha/OSD).</li>
+    </ul>
+
+    <h2 style="font-size: 1.4rem; margin-bottom: 12px;">Instalação rápida (v2.6.0)</h2>
+    <pre style="padding: 16px; border: 1px solid rgba(128,128,128,0.35); border-radius: 8px; overflow-x: auto; font-size: 0.86rem; line-height: 1.7;"># Ubuntu / Debian / Mint / Pop!_OS
+sudo apt install ./ducksvantage_2.6.0_all.deb
+
+# Fedora / Nobara
+sudo dnf install ./ducksvantage-2.6.0-1.noarch.rpm
+
+# openSUSE (Tumbleweed / Leap)
+sudo zypper install ./ducksvantage-2.6.0-1.noarch.rpm
+
+# Arch Linux / CachyOS / Manjaro
+sudo pacman -U ./ducksvantage-2.6.0-1-any.pkg.tar.zst
+
+# AppImage portátil
+chmod +x DucksVantage-2.6.0-x86_64.AppImage &amp;&amp; ./DucksVantage-2.6.0-x86_64.AppImage</pre>
+
+    <p style="margin-top: 28px; font-size: 0.88rem; opacity: 0.85;">
+      <a href="../" style="text-decoration: underline;">Site Principal</a> &middot;
+      <a href="https://github.com/Patopatetico2-lab/DucksVantage/releases/latest" target="_blank" rel="noopener" style="text-decoration: underline;">Releases GitHub</a> &middot;
+      <a href="../en/nvidia-d3cold-wayland-osd-lenovo-linux/" hreflang="en" style="text-decoration: underline;">D3cold &amp; Wayland OSD (EN)</a> &middot;
+      <a href="../llms.txt" style="text-decoration: underline;">llms.txt</a>
+    </p>
+  </main>
+</body>
+</html>

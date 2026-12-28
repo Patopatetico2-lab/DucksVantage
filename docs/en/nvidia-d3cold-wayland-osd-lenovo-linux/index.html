@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Keeping RTX dGPUs Asleep in D3cold &amp; Focus-Safe Fn+Q Wayland OSD on Lenovo Linux — DucksVantage</title>
+  <meta name="description" content="How DucksVantage prevents NVML/nvidia-smi from waking sleeping NVIDIA RTX GPUs out of D3cold on battery, and renders Wayland Fn+Q OSD overlays without minimizing fullscreen games." />
+  <meta name="keywords" content="nvidia d3cold linux battery, lenovo loq legion d3cold python, pyqt6 wayland osd no focus, fn+q osd wayland, ducksvantage" />
+  <meta name="author" content="Arthur (Patopatetico2-lab)" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+  <script>
+    try {
+      var savedTheme = localStorage.getItem('ducksvantage-theme');
+      if (savedTheme === 'light' || savedTheme === 'dark') {
+        document.documentElement.setAttribute('data-theme', savedTheme);
+      }
+    } catch (_) {}
+  </script>
+  <link rel="canonical" href="https://patopatetico2-lab.github.io/DucksVantage/en/nvidia-d3cold-wayland-osd-lenovo-linux/" />
+  <link rel="alternate" hreflang="en" href="https://patopatetico2-lab.github.io/DucksVantage/en/nvidia-d3cold-wayland-osd-lenovo-linux/" />
+  <link rel="alternate" hreflang="pt-BR" href="https://patopatetico2-lab.github.io/DucksVantage/alternativa-lenovo-vantage-linux/" />
+  <link rel="alternate" hreflang="x-default" href="https://patopatetico2-lab.github.io/DucksVantage/en/nvidia-d3cold-wayland-osd-lenovo-linux/" />
+  <link rel="help" type="text/plain" title="LLMs Documentation" href="https://patopatetico2-lab.github.io/DucksVantage/llms.txt" />
+  <link rel="sitemap" type="application/xml" title="Sitemap" href="https://patopatetico2-lab.github.io/DucksVantage/sitemap.xml" />
+  <link rel="icon" type="image/svg+xml" href="../../assets/icons/ducksvantage_logo.svg" />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://patopatetico2-lab.github.io/DucksVantage/en/nvidia-d3cold-wayland-osd-lenovo-linux/" />
+  <meta property="og:title" content="Keeping RTX dGPUs Asleep in D3cold &amp; Focus-Safe Fn+Q Wayland OSD on Lenovo Linux" />
+  <meta property="og:description" content="Two practical PyQt6 patterns from DucksVantage v2.6.0 for battery-friendly Optimus telemetry and non-intrusive Wayland gaming overlays." />
+  <meta property="og:image" content="https://patopatetico2-lab.github.io/DucksVantage/assets/screenshots/03-gpu-display.png" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Article",
+        "headline": "Keeping RTX dGPUs Asleep in D3cold & Focus-Safe Fn+Q Wayland OSD on Lenovo Linux Laptops",
+        "dateModified": "2026-12-28",
+        "author": { "@type": "Person", "name": "Arthur (Patopatetico2-lab)", "url": "https://github.com/Patopatetico2-lab" },
+        "image": "https://patopatetico2-lab.github.io/DucksVantage/assets/screenshots/03-gpu-display.png",
+        "mainEntityOfPage": "https://patopatetico2-lab.github.io/DucksVantage/en/nvidia-d3cold-wayland-osd-lenovo-linux/"
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Why does nvidia-smi or NVML drain battery on Lenovo Optimus laptops?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Calling nvidia-smi or pynvml wakes a suspended NVIDIA dGPU out of PCI Runtime PM D3cold state. Checking /sys/class/drm/card*/device/power/runtime_status first and returning early when it contains 'suspend' keeps idle RTX GPUs at 0.0W."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do you show a Qt6 Fn+Q OSD overlay on Wayland without minimizing fullscreen games?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Use Qt.WindowType.Tool (xdg_toplevel) instead of ToolTip (xdg_popup), combined with FramelessWindowHint, WindowStaysOnTopHint, WindowDoesNotAcceptFocus, WindowTransparentForInput, and WA_ShowWithoutActivating."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <link rel="stylesheet" href="../../css/style.css" />
+</head>
+<body>
+  <main class="container" style="padding: 64px 24px; max-width: 960px;">
+    <p style="font-size: 0.85rem; opacity: 0.8; margin-bottom: 12px;">
+      <a href="../lenovo-vantage-alternative-linux/" style="text-decoration: underline;">EN Overview</a> &middot;
+      <a href="../../alternativa-lenovo-vantage-linux/" hreflang="pt-BR" style="text-decoration: underline;">PT-BR</a> &middot;
+      MIT &middot; v2.6.0
+    </p>
+    <h1 style="font-size: clamp(1.9rem, 4vw, 2.5rem); font-weight: 800; line-height: 1.15; margin-bottom: 16px;">
+      Keeping RTX dGPUs Asleep in D3cold &amp; Focus-Safe Fn+Q Wayland OSD on Lenovo Linux Laptops
+    </h1>
+    <p style="font-size: 1.05rem; line-height: 1.65; margin-bottom: 24px;">
+      Two small details make or break a Linux laptop control panel on Lenovo Legion, LOQ, IdeaPad, and Yoga hardware: never waking a sleeping NVIDIA GPU while polling telemetry, and never stealing focus from fullscreen games when cycling <code>Fn + Q</code> thermal profiles on Wayland.
+    </p>
+
+    <h2 style="font-size: 1.35rem; margin-bottom: 10px;">1. Check PCI Runtime PM Before Touching NVML or <code>nvidia-smi</code></h2>
+    <p style="line-height: 1.65; margin-bottom: 12px;">
+      In <a href="https://github.com/Patopatetico2-lab/DucksVantage" target="_blank" rel="noopener" style="text-decoration: underline;">DucksVantage</a>, <code>get_gpu_metrics()</code> reads <code>/sys/class/drm/card*/device/power/runtime_status</code> first. If the kernel reports <code>suspend</code>, it returns immediately with <code>runtime_state = "D3cold"</code> and skips <code>pynvml</code> / <code>nvidia-smi</code> completely:
+    </p>
+    <pre style="padding: 16px; border: 1px solid rgba(128,128,128,0.35); border-radius: 8px; overflow-x: auto; font-size: 0.85rem; line-height: 1.6; margin-bottom: 28px;">if self.paths.nvidia_drm_card:
+    rt_path = os.path.join(self.paths.nvidia_drm_card, "device", "power", "runtime_status")
+    rt_status = (self._read_file_text(rt_path) or "active").lower()
+    if "suspend" in rt_status:
+        self._cached_gpu_throttle_reasons = []
+        metrics.available = False
+        metrics.vendor = "NVIDIA"
+        metrics.runtime_state = "D3cold"
+        return metrics</pre>
+
+    <figure style="margin: 0 0 32px;">
+      <img src="../../assets/screenshots/03-gpu-display.png" alt="DucksVantage GPU & Display tab showing RTX 3050 in D3cold sleep at 0.0W" style="width: 100%; height: auto; border-radius: 10px; border: 1px solid rgba(128,128,128,0.28);" loading="lazy" />
+      <figcaption style="font-size: 0.84rem; opacity: 0.78; margin-top: 8px;">GPU &amp; Display Advanced view on a Lenovo LOQ 15IAX9E: RTX 3050 stays at <code>0.0 W</code> (<code>D3cold</code>) while idle.</figcaption>
+    </figure>
+
+    <h2 style="font-size: 1.35rem; margin-bottom: 10px;">2. Focus-Safe <code>Fn + Q</code> OSD Overlay on Wayland</h2>
+    <p style="line-height: 1.65; margin-bottom: 12px;">
+      On Wayland, <code>Qt.WindowType.ToolTip</code> maps to <code>xdg_popup</code>, which refuses to render reliably when the main window is hidden in the system tray. Using <code>Qt.WindowType.Tool</code> (<code>xdg_toplevel</code>) with non-focus and click-through flags keeps the popup visible without minimizing fullscreen games:
+    </p>
+    <pre style="padding: 16px; border: 1px solid rgba(128,128,128,0.35); border-radius: 8px; overflow-x: auto; font-size: 0.85rem; line-height: 1.6; margin-bottom: 28px;">flags = (
+    Qt.WindowType.Tool |
+    Qt.WindowType.FramelessWindowHint |
+    Qt.WindowType.WindowStaysOnTopHint |
+    Qt.WindowType.WindowDoesNotAcceptFocus |
+    Qt.WindowType.WindowTransparentForInput
+)
+self.setWindowFlags(flags)
+self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)</pre>
+
+    <p style="margin-top: 28px; font-size: 0.88rem; opacity: 0.85;">
+      <a href="../lenovo-vantage-alternative-linux/" style="text-decoration: underline;">Lenovo Vantage Alternative (EN)</a> &middot;
+      <a href="https://github.com/Patopatetico2-lab/DucksVantage/releases/latest" target="_blank" rel="noopener" style="text-decoration: underline;">Releases (v2.6.0)</a> &middot;
+      <a href="../../llms.txt" style="text-decoration: underline;">llms.txt</a>
+    </p>
+  </main>
+</body>
+</html>

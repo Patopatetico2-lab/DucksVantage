@@ -109,7 +109,7 @@
       <div class="container">
         <div class="hero-top">
           <div>
-            <p class="hero-meta">v2.5.0 &middot; MIT &middot; Python + PyQt6 &middot; Wayland &amp; X11</p>
+            <p class="hero-meta">v2.6.0 &middot; MIT &middot; Python + PyQt6 &middot; Wayland &amp; X11</p>
             <h1>Controle de energia e hardware para Lenovo no Linux.</h1>
             <p class="hero-lead">
               Lê e grava direto no que o kernel expõe (<code>ideapad_acpi</code>, <code>lenovo-wmi-gamezone</code>, <code>thinkpad_acpi</code>, RAPL, <code>hwmon</code> e NVML) — sem Electron, sem telemetria e com suporte a Legion, LOQ, ThinkPad, IdeaPad e Yoga.
@@ -120,7 +120,7 @@
             <div class="hero-actions">
               <a href="#instalacao" class="btn btn-primary">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                <span>Instalar v2.5.0</span>
+                <span>Instalar v2.6.0</span>
               </a>
               <a href="https://github.com/Patopatetico2-lab/DucksVantage/releases/latest" target="_blank" rel="noopener" class="btn btn-outline">
                 <span>Releases no GitHub</span>
@@ -174,7 +174,7 @@
           <div class="win-bar">
             <div class="win-bar-left">
               <img src="assets/icons/ducksvantage_logo.svg" alt="" width="18" height="18" />
-              <span class="win-bar-title">DucksVantage v2.5.0 &middot; Lenovo Legion / LOQ</span>
+              <span class="win-bar-title">DucksVantage v2.6.0 &middot; Lenovo Legion / LOQ</span>
               <span class="win-kernel">Linux 6.12+</span>
             </div>
             <div class="win-bar-right">
@@ -726,7 +726,7 @@ OSD Fn+Q:      Wayland / X11 ativo</pre>
     <!-- Installation -->
     <section class="section" id="instalacao">
       <div class="container">
-        <h2 class="section-heading">Instalação (v2.5.0)</h2>
+        <h2 class="section-heading">Instalação (v2.6.0)</h2>
         <p class="section-sub">
           Baixe os pacotes prontos (com <code>SHA256SUMS.txt</code>) na página de <a href="https://github.com/Patopatetico2-lab/DucksVantage/releases/latest" target="_blank" rel="noopener">Releases no GitHub</a> ou rode o <code>install.sh</code> direto do repositório.
         </p>
@@ -736,7 +736,7 @@ OSD Fn+Q:      Wayland / X11 ativo</pre>
             <div class="tab-strip" role="tablist" aria-label="Opções de instalação">
               <button class="install-tab active" type="button" role="tab" aria-selected="true" data-install="inst-arch">Arch / CachyOS</button>
               <button class="install-tab" type="button" role="tab" aria-selected="false" data-install="inst-deb">Ubuntu / Debian</button>
-              <button class="install-tab" type="button" role="tab" aria-selected="false" data-install="inst-rpm">Fedora / RPM</button>
+              <button class="install-tab" type="button" role="tab" aria-selected="false" data-install="inst-rpm">Fedora / openSUSE</button>
               <button class="install-tab" type="button" role="tab" aria-selected="false" data-install="inst-appimage">AppImage</button>
               <button class="install-tab" type="button" role="tab" aria-selected="false" data-install="inst-git">Git / Source</button>
             </div>
@@ -747,33 +747,33 @@ OSD Fn+Q:      Wayland / X11 ativo</pre>
           </div>
 
           <div class="install-panel active" id="inst-arch">
-<pre class="install-cmd" data-raw="sudo pacman -U ./ducksvantage-2.5.0-1-any.pkg.tar.zst"><span class="p">$ </span>curl -LO https://github.com/Patopatetico2-lab/DucksVantage/releases/download/v2.5.0/ducksvantage-2.5.0-1-any.pkg.tar.zst
-<span class="p">$ </span>sudo pacman -U ./ducksvantage-2.5.0-1-any.pkg.tar.zst
+<pre class="install-cmd" data-raw="sudo pacman -U ./ducksvantage-2.6.0-1-any.pkg.tar.zst"><span class="p">$ </span>curl -LO https://github.com/Patopatetico2-lab/DucksVantage/releases/download/v2.6.0/ducksvantage-2.6.0-1-any.pkg.tar.zst
+<span class="p">$ </span>sudo pacman -U ./ducksvantage-2.6.0-1-any.pkg.tar.zst
 
 <span class="c"># Ou via install.sh / makepkg:</span>
 <span class="p">$ </span>sudo pacman -S python-pyqt6 python-psutil python-pynvml &amp;&amp; sudo ./install.sh</pre>
           </div>
 
           <div class="install-panel" id="inst-deb">
-<pre class="install-cmd" data-raw="sudo apt install ./ducksvantage_2.5.0_all.deb"><span class="p">$ </span>curl -LO https://github.com/Patopatetico2-lab/DucksVantage/releases/download/v2.5.0/ducksvantage_2.5.0_all.deb
-<span class="p">$ </span>sudo apt install ./ducksvantage_2.5.0_all.deb
+<pre class="install-cmd" data-raw="sudo apt install ./ducksvantage_2.6.0_all.deb"><span class="p">$ </span>curl -LO https://github.com/Patopatetico2-lab/DucksVantage/releases/download/v2.6.0/ducksvantage_2.6.0_all.deb
+<span class="p">$ </span>sudo apt install ./ducksvantage_2.6.0_all.deb
 
 <span class="c"># Ou pelo código-fonte:</span>
 <span class="p">$ </span>sudo apt install python3-pyqt6 python3-psutil python3-pynvml policykit-1 &amp;&amp; sudo ./install.sh</pre>
           </div>
 
           <div class="install-panel" id="inst-rpm">
-<pre class="install-cmd" data-raw="sudo dnf install ./ducksvantage-2.5.0-1.noarch.rpm"><span class="p">$ </span>curl -LO https://github.com/Patopatetico2-lab/DucksVantage/releases/download/v2.5.0/ducksvantage-2.5.0-1.noarch.rpm
-<span class="p">$ </span>sudo dnf install ./ducksvantage-2.5.0-1.noarch.rpm
-
-<span class="c"># Ou pelo código-fonte:</span>
-<span class="p">$ </span>sudo dnf install python3-pyqt6 python3-psutil python3-pynvml polkit &amp;&amp; sudo ./install.sh</pre>
+<pre class="install-cmd" data-raw="sudo dnf install ./ducksvantage-2.6.0-1.noarch.rpm"><span class="p">$ </span>curl -LO https://github.com/Patopatetico2-lab/DucksVantage/releases/download/v2.6.0/ducksvantage-2.6.0-1.noarch.rpm
+<span class="c"># Fedora / Nobara:</span>
+<span class="p">$ </span>sudo dnf install ./ducksvantage-2.6.0-1.noarch.rpm
+<span class="c"># openSUSE (Tumbleweed / Leap):</span>
+<span class="p">$ </span>sudo zypper install ./ducksvantage-2.6.0-1.noarch.rpm</pre>
           </div>
 
           <div class="install-panel" id="inst-appimage">
-<pre class="install-cmd" data-raw="chmod +x DucksVantage-2.5.0-x86_64.AppImage && ./DucksVantage-2.5.0-x86_64.AppImage"><span class="p">$ </span>curl -LO https://github.com/Patopatetico2-lab/DucksVantage/releases/download/v2.5.0/DucksVantage-2.5.0-x86_64.AppImage
-<span class="p">$ </span>chmod +x DucksVantage-2.5.0-x86_64.AppImage
-<span class="p">$ </span>./DucksVantage-2.5.0-x86_64.AppImage
+<pre class="install-cmd" data-raw="chmod +x DucksVantage-2.6.0-x86_64.AppImage && ./DucksVantage-2.6.0-x86_64.AppImage"><span class="p">$ </span>curl -LO https://github.com/Patopatetico2-lab/DucksVantage/releases/download/v2.6.0/DucksVantage-2.6.0-x86_64.AppImage
+<span class="p">$ </span>chmod +x DucksVantage-2.6.0-x86_64.AppImage
+<span class="p">$ </span>./DucksVantage-2.6.0-x86_64.AppImage
 
 <span class="c"># No 1º uso, clique em "Configurar Acesso Sem Senha" na aba Sobre.</span></pre>
           </div>
@@ -797,6 +797,10 @@ OSD Fn+Q:      Wayland / X11 ativo</pre>
         </div>
 
         <div class="changelog-list">
+          <div class="changelog-item">
+            <div class="changelog-ver">v2.6.0 <span>dez 2026</span></div>
+            <p>Dependências booleanas no <code>.rpm</code> para <strong>openSUSE Tumbleweed/Leap</strong> (<code>zypper</code>) e Fedora/Nobara (<code>dnf</code>), regras udev restritas via <code>uaccess</code>, conexões D-Bus privadas, proteção ao liberar GPU NVIDIA, 133 testes em modo <code>offscreen</code> e ajustes de layout <code>960×640</code>.</p>
+          </div>
           <div class="changelog-item">
             <div class="changelog-ver">v2.5.0 <span>dez 2026</span></div>
             <p>Aba <strong>Diagnóstico &amp; Reparo</strong> (<code>--diagnostic</code>), suporte a <strong>ThinkPad</strong> e dual-bateria (<code>BAT0</code>+<code>BAT1</code>), TDP <strong>AMD Ryzen</strong>, limites <strong>NVIDIA</strong>, RGB reativo, reaplicação pós-suspensão (<code>PrepareForSleep</code>), Eco-Mode por bateria baixa, horário silencioso, regras por app, temas (Obsidiana, Legion Red, Esmeralda), PT-BR/EN, <code>Ctrl+K</code>, gráfico multi-métrica/CSV, <code>--waybar</code>, <code>--status --json</code> e hardening de <code>pkexec</code>/<code>uaccess</code>.</p>
@@ -863,7 +867,9 @@ OSD Fn+Q:      Wayland / X11 ativo</pre>
         <a href="https://github.com/Patopatetico2-lab/DucksVantage/issues" target="_blank" rel="noopener">Issues</a>
         <a href="#terminal">CLI / Waybar</a>
         <a href="#instalacao">Instalar</a>
+        <a href="alternativa-lenovo-vantage-linux/">Comparativo</a>
         <a href="en/lenovo-vantage-alternative-linux/" hreflang="en">English</a>
+        <a href="en/nvidia-d3cold-wayland-osd-lenovo-linux/" hreflang="en">D3cold Guide</a>
         <a href="llms.txt">llms.txt</a>
       </div>
     </div>

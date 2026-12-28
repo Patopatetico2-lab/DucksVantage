@@ -1,9 +1,12 @@
 # DucksVantage — Complete Technical Reference
 
 > Official Website (PT-BR): https://patopatetico2-lab.github.io/DucksVantage/
+> PT-BR Comparison Guide: https://patopatetico2-lab.github.io/DucksVantage/alternativa-lenovo-vantage-linux/
 > English Overview & Comparison: https://patopatetico2-lab.github.io/DucksVantage/en/lenovo-vantage-alternative-linux/
+> D3cold & Wayland OSD Technical Guide (EN): https://patopatetico2-lab.github.io/DucksVantage/en/nvidia-d3cold-wayland-osd-lenovo-linux/
 > Source Code: https://github.com/Patopatetico2-lab/DucksVantage
-> Latest Release: v2.5.0 (https://github.com/Patopatetico2-lab/DucksVantage/releases/latest)
+> Latest Release: v2.6.0 (https://github.com/Patopatetico2-lab/DucksVantage/releases/latest)
+> LibHunt: https://www.libhunt.com/r/DucksVantage
 > License: MIT (100% Free & Open Source)
 
 ## Overview
@@ -12,12 +15,13 @@ DucksVantage is a lightweight (~35 MB RAM, no Electron, zero telemetry) native L
 
 ## Key Capabilities
 
-1. **D3cold-Safe Hardware Telemetry**: Checks PCI Runtime PM status before calling NVML/`nvidia-smi` so sleeping NVIDIA dGPUs stay in `D3cold` on battery. Reads CPU/RAM temperatures via `coretemp`, `k10temp`, and DDR5 `spd5118`.
+1. **D3cold-Safe Hardware Telemetry**: Checks `/sys/class/drm/card*/device/power/runtime_status` before calling NVML/`nvidia-smi` so sleeping NVIDIA dGPUs stay in `D3cold` on battery (`0.0W`). Reads CPU/RAM temperatures via `coretemp`, `k10temp`, and DDR5 `spd5118`.
 2. **ACPI Thermal Profiles & `max-power`**: Dynamically reads `/sys/firmware/acpi/platform_profile_choices` and `lenovo-wmi-gamezone` (Quiet, Balanced, Performance, Max-Power, Custom).
 3. **Fan & Power Tuning**: 1-click cooling modes (*Quiet*, *Auto*, *Cooler*, *Max Turbo*), Lenovo WMI `cpu_temp`/`gpu_temp` thermal triggers, plus PWM/RPM fan curve editing, Intel RAPL PL1/PL2 tuning, AMD Ryzen TDP (WMI PPT / `ryzenadj`), and NVIDIA power/clock caps in Advanced Mode.
 4. **Battery Care**: 80% Conservation Mode with Rapid Charge mutual exclusion, One-Time 100% Charge, ThinkPad `thinkpad_acpi` charge thresholds and dual-battery aggregation, real battery thermistor alerts, and genuine wear history.
-5. **Non-Intrusive Wayland/X11 OSD**: Translucent `Fn + Q` / `Fn + R` overlays preserving `WindowDoesNotAcceptFocus` and `WindowTransparentForInput` so fullscreen games are never minimized.
+5. **Non-Intrusive Wayland/X11 OSD**: Translucent `Fn + Q` / `Fn + R` overlays using `Qt.WindowType.Tool` (`xdg_toplevel`) with `WindowDoesNotAcceptFocus`, `WindowTransparentForInput`, and `WA_ShowWithoutActivating` so fullscreen games are never minimized.
 6. **Automation & Desktop Integration**: Steam/Proton/Heroic/Wine/Gamescope auto-switching, per-app rules (refresh rate, touchpad lock, Wi-Fi latency, hooks), suspend/resume reapply (`PrepareForSleep`), low-battery Eco triggers & quiet hours, Copilot F23 key remapper, reactive 4-zone RGB keyboard sync, `--diagnostic` health checks, KDE Plasma 6 Plasmoid, `--waybar` JSON output, themes, PT/EN i18n, and `Ctrl+K` palette.
+7. **v2.6.0 Security & Cross-Distro Packaging**: Active-session `uaccess`-scoped udev rules for special keys and `hidraw` RGB devices (legacy `0644` rules rejected), private D-Bus connections, and boolean RPM dependencies supporting both Fedora/Nobara (`dnf`) and openSUSE Tumbleweed/Leap (`zypper`).
 
 ## CLI Reference
 
@@ -30,12 +34,13 @@ ducksvantage --eco toggle
 ducksvantage --diagnostic
 ```
 
-## Packaging & Installation (v2.5.0)
+## Packaging & Installation (v2.6.0)
 
-- **Ubuntu / Debian / Pop!_OS / Mint**: `sudo apt install ./ducksvantage_2.5.0_all.deb`
-- **Fedora / Nobara / openSUSE**: `sudo dnf install ./ducksvantage-2.5.0-1.noarch.rpm`
-- **Arch Linux / CachyOS / Manjaro**: `sudo pacman -U ./ducksvantage-2.5.0-1-any.pkg.tar.zst`
-- **Portable AppImage**: `chmod +x DucksVantage-2.5.0-x86_64.AppImage && ./DucksVantage-2.5.0-x86_64.AppImage`
+- **Ubuntu / Debian / Pop!_OS / Mint**: `sudo apt install ./ducksvantage_2.6.0_all.deb`
+- **Fedora / Nobara**: `sudo dnf install ./ducksvantage-2.6.0-1.noarch.rpm`
+- **openSUSE (Tumbleweed / Leap)**: `sudo zypper install ./ducksvantage-2.6.0-1.noarch.rpm`
+- **Arch Linux / CachyOS / Manjaro**: `sudo pacman -U ./ducksvantage-2.6.0-1-any.pkg.tar.zst`
+- **Portable AppImage**: `chmod +x DucksVantage-2.6.0-x86_64.AppImage && ./DucksVantage-2.6.0-x86_64.AppImage`
 - **Source**: `git clone https://github.com/Patopatetico2-lab/DucksVantage.git && cd DucksVantage && sudo ./install.sh`
 
 `.deb`, `.rpm`, and `.pkg.tar.zst` packages install `/etc/udev/rules.d/99-ducksvantage.rules` automatically for passwordless operation. On AppImage, click **"Configurar Acesso Sem Senha"** on the Dashboard banner on first launch.
