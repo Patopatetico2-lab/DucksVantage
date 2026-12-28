@@ -124,8 +124,9 @@ class GpuDisplayTab(QWidget):
         self.btn_wake_gpu.clicked.connect(self._on_wake_gpu_clicked)
         gpc_row.addWidget(self.btn_wake_gpu)
 
-        self.lbl_gpu_keep_awake = QLabel("Manter sempre acordada:")
+        self.lbl_gpu_keep_awake = QLabel("Sempre acordada:")
         self.lbl_gpu_keep_awake.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 10px; border: none;")
+        self.lbl_gpu_keep_awake.setToolTip("Ative apenas se precisar manter a GPU sempre acordada (consome mais bateria).")
         gpc_row.addWidget(self.lbl_gpu_keep_awake)
 
         self.sw_gpu_keep_awake = ToggleSwitch()
@@ -182,10 +183,10 @@ class GpuDisplayTab(QWidget):
         gpu_grid.setSpacing(10)
         self.lbl_gpu_clock = self._create_stat_box(gpu_grid, 0, 0, "Frequência Core", "-- MHz")
         self.lbl_gpu_temp = self._create_stat_box(gpu_grid, 0, 1, "Temperatura GPU", "-- °C")
-        self.lbl_gpu_power = self._create_stat_box(gpu_grid, 0, 2, "Consumo Elétrico", "-- W")
-        self.lbl_gpu_vram = self._create_stat_box(gpu_grid, 1, 0, "Memória VRAM", "-- / -- MB")
-        self.lbl_gpu_util = self._create_stat_box(gpu_grid, 1, 1, "Carga do Núcleo", "-- %")
-        self.lbl_gpu_pstate = self._create_stat_box(gpu_grid, 1, 2, "Runtime / P-State", "--")
+        self.lbl_gpu_power = self._create_stat_box(gpu_grid, 1, 0, "Consumo Elétrico", "-- W")
+        self.lbl_gpu_vram = self._create_stat_box(gpu_grid, 1, 1, "Memória VRAM", "-- / -- MB")
+        self.lbl_gpu_util = self._create_stat_box(gpu_grid, 2, 0, "Carga do Núcleo", "-- %")
+        self.lbl_gpu_pstate = self._create_stat_box(gpu_grid, 2, 1, "Runtime / P-State", "--")
 
         gpu_layout.addWidget(self.gpu_stats_widget)
         self.gpu_card.setVisible(feat.gpu_telemetry)

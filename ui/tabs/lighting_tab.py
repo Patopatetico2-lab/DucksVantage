@@ -176,9 +176,9 @@ class LightingTab(QWidget):
         zc_v.addLayout(zones_row)
         z_v.addWidget(self.zones_custom_widget)
 
-        # Presets rápidos + Aplicar
-        act_row = QHBoxLayout()
-        act_row.setSpacing(8)
+        # Presets rápidos
+        presets_row = QHBoxLayout()
+        presets_row.setSpacing(8)
         for p_title, p_mode, p_cols, p_br in [
             ("Legion Cyan", "static", ["#00d2ff", "#00d2ff", "#00d2ff", "#00d2ff"], 2),
             ("LOQ Red", "static", ["#ef4444", "#ef4444", "#ef4444", "#ef4444"], 2),
@@ -205,8 +205,13 @@ class LightingTab(QWidget):
                 }}
             """)
             bp.clicked.connect(lambda _c=False, m=p_mode, cs=p_cols, b=p_br: self._apply_quick_preset(m, cs, b))
-            act_row.addWidget(bp)
+            presets_row.addWidget(bp)
+        presets_row.addStretch()
+        z_v.addLayout(presets_row)
 
+        # Ações (cor única + aplicar) em linha própria para evitar overflow em 960x640 com DejaVu Sans
+        act_row = QHBoxLayout()
+        act_row.setSpacing(8)
         act_row.addStretch()
 
         self.btn_pick_single_color = QPushButton("Escolher Cor")
