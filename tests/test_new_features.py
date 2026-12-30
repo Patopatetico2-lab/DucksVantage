@@ -1494,6 +1494,11 @@ class TestNewFeatures(unittest.TestCase):
                 win.apply_ui_language("en_US")
                 self.assertEqual(get_language(), "en_US")
                 self.assertEqual(tr("Básico"), "Basic")
+                self.assertEqual(tr("CICLO DE VIDA: SAUDÁVEL (31.5°C)"), "LIFESPAN: HEALTHY (31.5°C)")
+                self.assertEqual(tr("74 ciclos (Li-poly)"), "74 cycles (Li-poly)")
+                self.assertEqual(tr("• Bateria: 84% (Tomada) • 32°C"), "• Battery: 84% (AC Power) • 32°C")
+                self.assertEqual(tr("HDMI-A-1 CONECTADO"), "HDMI-A-1 CONNECTED")
+                self.assertEqual(tr("Controlada pelo EC (Automática)"), "EC Controlled (Automatic)")
                 self.assertEqual(win.btn_mode_basic.text(), "Basic")
                 self.assertEqual(win.btn_mode_advanced.text(), "Advanced")
 

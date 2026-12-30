@@ -12,6 +12,7 @@ from core.qt_compat import (
     QPushButton, QScrollArea, QComboBox, QSlider,
     Qt, Signal, QFont, QPixmap, QMessageBox, QColor, QColorDialog
 )
+from core.i18n import tr
 from ui.theme_tokens import ThemeTokens
 from ui.components import StatusBadge, BasicModeHintBar, ToggleSwitch
 
@@ -368,6 +369,6 @@ class LightingTab(QWidget):
         spd = self.slider_speed.value()
         ok, msg = self.backend.set_rgb_keyboard_state(mode, self._zone_colors, br, spd)
         if not ok:
-            QMessageBox.warning(self, "Iluminação RGB", msg)
+            QMessageBox.warning(self, tr("Iluminação RGB"), tr(msg))
             return
         self.rgb_changed.emit(msg)

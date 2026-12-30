@@ -14,6 +14,7 @@ from core.qt_compat import (
     QPushButton, QScrollArea, QSlider, QComboBox,
     Qt, Signal, QTimer, QFont, QMessageBox, QPixmap
 )
+from core.i18n import tr
 from ui.theme_tokens import ThemeTokens
 from ui.components import ToggleSwitch, StatusBadge, BasicModeHintBar
 from ui.widgets import FanCurveWidget
@@ -953,7 +954,7 @@ class PerformanceTab(QWidget):
             self.refresh_profile_state()
             self.cooling_changed.emit(self.backend.get_active_cooling_preset(), msg)
         else:
-            QMessageBox.warning(self, "Ventilação por Perfil", msg)
+            QMessageBox.warning(self, tr("Ventilação por Perfil"), tr(msg))
 
     def _on_quick_cooling_selected(self, preset_id: str):
         ok, msg = self.backend.apply_cooling_preset(preset_id)
@@ -989,7 +990,7 @@ class PerformanceTab(QWidget):
             self.refresh_profile_state()
             self.cooling_changed.emit(preset_id, msg)
         else:
-            QMessageBox.warning(self, "Controle de Ventoinhas", msg)
+            QMessageBox.warning(self, tr("Controle de Ventoinhas"), tr(msg))
 
     def _on_manual_fan_slider_changed(self, pct: int):
         rpm_txt = f"{self._last_live_rpm} RPM" if getattr(self, "_last_live_rpm", 0) > 0 else "-- RPM"
@@ -1008,7 +1009,7 @@ class PerformanceTab(QWidget):
             self.refresh_profile_state()
             self.cooling_changed.emit("max" if pct >= 90 else "custom", msg)
         else:
-            QMessageBox.warning(self, "Velocidade Manual da Ventoinha", msg)
+            QMessageBox.warning(self, tr("Velocidade Manual da Ventoinha"), tr(msg))
 
     def _on_apply_wmi_thermal_targets(self):
         cpu_lim = self.slider_wmi_cpu_temp.value()
@@ -1019,7 +1020,7 @@ class PerformanceTab(QWidget):
             self.refresh_profile_state()
             self.cooling_changed.emit("custom", msg)
         else:
-            QMessageBox.warning(self, "Alvos Térmicos WMI", msg)
+            QMessageBox.warning(self, tr("Alvos Térmicos WMI"), tr(msg))
     def _on_custom_fan_toggled(self, checked: bool):
         pts = self.fan_curve_widget.get_custom_points()
         self.fan_curve_widget.set_custom_curve(pts, checked)
@@ -1244,8 +1245,8 @@ class PerformanceTab(QWidget):
             if hasattr(self, "lbl_tdp_feedback"):
                 self.lbl_tdp_feedback.setVisible(False)
             QMessageBox.warning(
-                self, "Permissão Necessária",
-                f"Não foi possível aplicar os limites TDP (PL1={pl1}W / PL2={pl2}W):\n{msg}",
+                self, tr("Permissão Necessária"),
+                tr(f"Não foi possível aplicar os limites TDP (PL1={pl1}W / PL2={pl2}W):\n{msg}"),
             )
         else:
             if hasattr(self, "lbl_tdp_feedback"):
@@ -1259,14 +1260,14 @@ class PerformanceTab(QWidget):
             self.turbo_switch.blockSignals(True)
             self.turbo_switch.setChecked(not enabled)
             self.turbo_switch.blockSignals(False)
-            QMessageBox.warning(self, "Permissão Necessária", msg)
+            QMessageBox.warning(self, tr("Permissão Necessária"), tr(msg))
         else:
             self.refresh_profile_state()
 
     def _on_governor_selected(self, gov: str):
         ok, msg = self.backend.set_cpu_governor(gov)
         if not ok:
-            QMessageBox.warning(self, "Permissão Necessária", msg)
+            QMessageBox.warning(self, tr("Permissão Necessária"), tr(msg))
         else:
             self.refresh_profile_state()
 

@@ -6,6 +6,7 @@ Expõe `org.ducksvantage.Control` para automação no KDE Plasma 6 e busca diret
 import json
 import os
 from typing import Any, Callable, Dict, List, Optional, Tuple
+from core.i18n import tr
 
 try:
     import dbus
@@ -94,7 +95,7 @@ class DucksvantageCommandRouter:
             ok, new_prof = self.backend.cycle_next_profile()
             if ok:
                 self._notify_ui("profile", {"profile": new_prof})
-            return ok, f"Perfil: {new_prof}"
+            return ok, tr(f"Perfil: {new_prof}")
 
         if low == "cycle_hz":
             ok, hz, msg = self.backend.cycle_refresh_rate()
@@ -123,9 +124,9 @@ class DucksvantageCommandRouter:
 
         if low == "show_window":
             self._notify_ui("show_window", {})
-            return True, "Janela aberta."
+            return True, tr("Janela aberta.")
 
-        return False, f"Comando desconhecido: {cmd_id}"
+        return False, tr(f"Comando desconhecido: {cmd_id}")
 
     def krunner_match(self, query: str) -> List[Tuple[str, str, str, int, float, Dict[str, Any]]]:
         """Gera correspondências para o KRunner (`Alt+Espaço` no KDE Plasma 6)."""
@@ -147,7 +148,7 @@ class DucksvantageCommandRouter:
             (
                 "show_window",
                 f"Ducksvantage: {prof_u} • CPU {cpu_t:.0f}°C | GPU {gpu_txt}{bat_txt}",
-                "Abrir painel principal do Ducksvantage",
+                tr("Abrir painel principal do Ducksvantage"),
                 "ducksvantage",
                 ["dv", "duck", "ducksvantage", "vantage", "temp", "cpu", "gpu", "status"],
                 0.95,
@@ -156,8 +157,8 @@ class DucksvantageCommandRouter:
         if "low-power" in supported_profs:
             catalog.append((
                 "profile:low-power",
-                "Ducksvantage: Modo Silencioso (Low-Power)",
-                "Reduz ruído das ventoinhas e economiza bateria",
+                tr("Ducksvantage: Modo Silencioso (Low-Power)"),
+                tr("Reduz ruído das ventoinhas e economiza bateria"),
                 "ducksvantage",
                 ["dv", "silencioso", "quiet", "low-power", "bateria", "silent"],
                 0.85,
@@ -165,8 +166,8 @@ class DucksvantageCommandRouter:
         if "balanced" in supported_profs:
             catalog.append((
                 "profile:balanced",
-                "Ducksvantage: Modo Equilibrado (Balanced)",
-                "Ajuste automático pelo Embedded Controller Lenovo",
+                tr("Ducksvantage: Modo Equilibrado (Balanced)"),
+                tr("Ajuste automático pelo Embedded Controller Lenovo"),
                 "ducksvantage",
                 ["dv", "equilibrado", "balanced", "normal"],
                 0.82,
@@ -174,8 +175,8 @@ class DucksvantageCommandRouter:
         if "performance" in supported_profs:
             catalog.append((
                 "profile:performance",
-                "Ducksvantage: Modo Desempenho (Performance)",
-                "Libera envelope térmico para jogos e trabalho pesado",
+                tr("Ducksvantage: Modo Desempenho (Performance)"),
+                tr("Libera envelope térmico para jogos e trabalho pesado"),
                 "ducksvantage",
                 ["dv", "desempenho", "performance", "jogo", "game"],
                 0.86,
@@ -183,8 +184,8 @@ class DucksvantageCommandRouter:
         if "max-power" in supported_profs or feat.max_power_profile:
             catalog.append((
                 "profile:max-power",
-                "Ducksvantage: Desempenho Máximo (Max-Power)",
-                "Potência máxima sustentada + ventoinhas no máximo",
+                tr("Ducksvantage: Desempenho Máximo (Max-Power)"),
+                tr("Potência máxima sustentada + ventoinhas no máximo"),
                 "ducksvantage",
                 ["dv", "max", "max-power", "extremo", "turbo"],
                 0.88,
@@ -192,8 +193,8 @@ class DucksvantageCommandRouter:
         if feat.eco_travel:
             catalog.append((
                 "eco_toggle",
-                f"Ducksvantage: Alternar Modo Viagem ({'Ativo' if status['eco_mode'] else 'Desativado'})",
-                "Eco-Mode Extremo 1-Clique",
+                tr(f"Ducksvantage: Alternar Modo Viagem ({'Ativo' if status['eco_mode'] else 'Desativado'})"),
+                tr("Eco-Mode Extremo 1-Clique"),
                 "ducksvantage",
                 ["dv", "eco", "viagem", "travel"],
                 0.84,
@@ -201,8 +202,8 @@ class DucksvantageCommandRouter:
         if feat.refresh_rate and status["display"].get("available"):
             catalog.append((
                 "cycle_hz",
-                f"Ducksvantage: Alternar Taxa de Tela (Atual: {status['display']['hz']} Hz)",
-                "Alterna frequência do painel",
+                tr(f"Ducksvantage: Alternar Taxa de Tela (Atual: {status['display']['hz']} Hz)"),
+                tr("Alterna frequência do painel"),
                 "ducksvantage",
                 ["dv", "hz", "refresh", "tela", "60", "144", "display"],
                 0.80,
@@ -212,8 +213,8 @@ class DucksvantageCommandRouter:
             ot_active = self.backend.get_one_time_full_charge_status()["active"]
             catalog.append((
                 "full_charge_once",
-                f"Ducksvantage: {'Cancelar Carga 100% Única' if ot_active else 'Carregar até 100% Só Hoje'}",
-                "Desativa Conservação 80% temporariamente e reativa ao completar",
+                tr(f"Ducksvantage: {'Cancelar Carga 100% Única' if ot_active else 'Carregar até 100% Só Hoje'}"),
+                tr("Desativa Conservação 80% temporariamente e reativa ao completar"),
                 "ducksvantage",
                 ["dv", "100", "carga", "bateria", "full", "hoje"],
                 0.83,
@@ -435,17 +436,17 @@ def format_waybar_payload(status: Dict[str, Any]) -> Dict[str, Any]:
     temp_part = f"{cpu_t:.0f}°C" + (f"/{gpu_t:.0f}°C" if gpu_avail else "")
     lines = [
         f"Ducksvantage • {status.get('model') or 'Lenovo'}",
-        f"Perfil: {prof.upper()}" + (" (Modo Viagem)" if eco else ""),
+        tr(f"Perfil: {prof.upper()}" + (" (Modo Viagem)" if eco else "")),
         f"CPU: {cpu_t:.0f}°C • {float(cpu.get('freq_mhz') or 0):.0f} MHz ({cpu.get('governor') or 'auto'})",
         f"GPU: {gpu_t:.0f}°C • {float(gpu.get('power_w') or 0):.1f}W" if gpu_avail else f"GPU: {gpu_state}",
     ]
     if bat.get("available"):
-        lines.append(f"Bateria: {int(bat.get('percent') or 0)}% ({'AC' if bat.get('ac') else 'BAT'} • {bat.get('status') or ''})")
+        lines.append(tr(f"Bateria: {int(bat.get('percent') or 0)}% ({'AC' if bat.get('ac') else 'BAT'} • {bat.get('status') or ''})"))
     if disp.get("available"):
-        lines.append(f"Tela: {int(disp.get('hz') or 60)} Hz")
+        lines.append(tr(f"Tela: {int(disp.get('hz') or 60)} Hz"))
     if status.get("active_game"):
-        lines.append(f"Jogo ativo: {status['active_game']}")
-    lines.append("Clique: perfil | Meio: Hz | Direito: Eco")
+        lines.append(tr(f"Jogo ativo: {status['active_game']}"))
+    lines.append(tr("Clique: perfil | Meio: Hz | Direito: Eco"))
 
     classes = [prof] + (["eco"] if eco else [])
     return {

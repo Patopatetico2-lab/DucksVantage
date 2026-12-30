@@ -16,6 +16,7 @@ from core.qt_compat import (
     QSystemTrayIcon, QMenu, QAction, QIcon, QPixmap, QPainter,
     QColor, QBrush, QPen, QFont, Qt, Signal, QObject, QTimer, QApplication
 )
+from core.i18n import tr
 from ui.theme_tokens import ThemeTokens
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -551,22 +552,22 @@ class SystemTrayManager(QObject):
         lines = [f"Ducksvantage ({self.backend.system_info.display_model_name})"]
         if self.backend.features.platform_profile:
             p_short = self.backend.get_profile_info(prof).get("short_title", prof.upper())
-            lines.append(f"• Perfil: {p_short}")
+            lines.append(tr(f"• Perfil: {p_short}"))
             active_game = self.backend.get_active_game()
             if active_game:
-                lines.append(f"• Jogo/App: {active_game}")
+                lines.append(tr(f"• Jogo/App: {active_game}"))
         if self.backend.features.refresh_rate:
             ref = self.backend.get_display_refresh_info()
             if ref.available:
-                lines.append(f"• Tela: {ref.current_hz} Hz")
+                lines.append(tr(f"• Tela: {ref.current_hz} Hz"))
         if bat.available:
             temp_part = f" • {bat.temperature_c:.0f}°C" if getattr(bat, "temperature_available", False) and bat.temperature_c > 0 else ""
             bat_str = f"{bat.capacity_percent}% ({'Tomada' if bat.ac_connected else 'Bateria'}){temp_part}"
-            lines.append(f"• Bateria: {bat_str}")
+            lines.append(tr(f"• Bateria: {bat_str}"))
         if gpu.available:
             lines.append(f"• CPU: {cpu.temperature_c:.0f}°C | {gpu.short_name}: {gpu.temperature_c:.0f}°C")
         elif self.backend.paths.nvidia_drm_card:
-            lines.append(f"• CPU: {cpu.temperature_c:.0f}°C | {gpu.short_name}: Repouso")
+            lines.append(tr(f"• CPU: {cpu.temperature_c:.0f}°C | {gpu.short_name}: Repouso"))
         else:
             lines.append(f"• CPU: {cpu.temperature_c:.0f}°C")
 

@@ -15,6 +15,7 @@ from core.qt_compat import (
     QPushButton, QScrollArea, QSlider, QComboBox,
     Qt, Signal, QFont, QMessageBox, QPixmap
 )
+from core.i18n import tr
 from ui.theme_tokens import ThemeTokens
 from ui.components import ToggleSwitch, StatusBadge, BasicModeHintBar
 from ui.widgets import GpuModeBlock
@@ -811,7 +812,7 @@ class GpuDisplayTab(QWidget):
         cap = int(self.combo_nv_clock_cap.currentData() or 0)
         ok, msg = self.backend.set_nvidia_power_and_clock(pw, cap)
         if not ok:
-            QMessageBox.warning(self, "Limite GPU NVIDIA", msg)
+            QMessageBox.warning(self, tr("Limite GPU NVIDIA"), tr(msg))
             return
         self.custom_power_applied.emit(msg)
         self.refresh_gpu_state()
@@ -820,7 +821,7 @@ class GpuDisplayTab(QWidget):
         ok, msg = self.backend.wake_nvidia_gpu(keep_awake=False, restore_control="auto")
         self.refresh_gpu_state()
         if not ok:
-            QMessageBox.warning(self, "Acordar GPU NVIDIA", msg)
+            QMessageBox.warning(self, tr("Acordar GPU NVIDIA"), tr(msg))
 
     def _on_gpu_keep_awake_toggled(self, keep_on: bool):
         ok, msg = self.backend.set_nvidia_pci_power_control("on" if keep_on else "auto")
@@ -828,7 +829,7 @@ class GpuDisplayTab(QWidget):
             self.sw_gpu_keep_awake.blockSignals(True)
             self.sw_gpu_keep_awake.setChecked(not keep_on)
             self.sw_gpu_keep_awake.blockSignals(False)
-            QMessageBox.warning(self, "Energia da GPU NVIDIA", msg)
+            QMessageBox.warning(self, tr("Energia da GPU NVIDIA"), tr(msg))
         self.refresh_gpu_state()
 
     def _on_reset_wmi_defaults(self):
@@ -837,7 +838,7 @@ class GpuDisplayTab(QWidget):
         if ok:
             self.custom_power_applied.emit(msg)
         else:
-            QMessageBox.warning(self, "Restaurar Padrão WMI", msg)
+            QMessageBox.warning(self, tr("Restaurar Padrão WMI"), tr(msg))
 
     def _on_mux_mode_selected(self, mode: str):
         ok, msg, req_reboot = self.backend.set_gpu_mux_mode(mode)
@@ -845,7 +846,7 @@ class GpuDisplayTab(QWidget):
             self.refresh_mux_state()
             self.gpu_mux_changed.emit(mode, req_reboot)
         else:
-            QMessageBox.warning(self, "GPU MUX Switch", f"Não foi possível alterar o modo de GPU:\n{msg}")
+            QMessageBox.warning(self, tr("GPU MUX Switch"), tr(f"Não foi possível alterar o modo de GPU:\n{msg}"))
 
     def refresh_mux_state(self):
         mux = self.backend.get_gpu_mux_info()
@@ -877,7 +878,7 @@ class GpuDisplayTab(QWidget):
             self.refresh_display_state()
             self.refresh_rate_changed.emit(hz)
         else:
-            QMessageBox.warning(self, "Taxa de Atualização", f"Não foi possível alterar para {hz} Hz:\n{msg}")
+            QMessageBox.warning(self, tr("Taxa de Atualização"), tr(f"Não foi possível alterar para {hz} Hz:\n{msg}"))
 
     def _on_cycle_refresh_rate_clicked(self):
         ok, new_hz, msg = self.backend.cycle_refresh_rate()
@@ -885,7 +886,7 @@ class GpuDisplayTab(QWidget):
             self.refresh_display_state()
             self.refresh_rate_changed.emit(new_hz)
         else:
-            QMessageBox.warning(self, "Taxa de Atualização", f"Não foi possível alternar a taxa:\n{msg}")
+            QMessageBox.warning(self, tr("Taxa de Atualização"), tr(f"Não foi possível alternar a taxa:\n{msg}"))
 
     def _on_ref_auto_toggled(self, checked: bool):
         self.backend.set_auto_refresh_rate_transition(checked)
@@ -1118,7 +1119,7 @@ class GpuDisplayTab(QWidget):
         if ok:
             self.custom_power_applied.emit(msg)
         else:
-            QMessageBox.warning(self, "Modo Custom Lenovo", msg)
+            QMessageBox.warning(self, tr("Modo Custom Lenovo"), tr(msg))
 
     def _on_apply_custom_power_sliders(self):
         values = {aid: pair[0].value() for aid, pair in self.custom_power_sliders.items()}
@@ -1127,7 +1128,7 @@ class GpuDisplayTab(QWidget):
         if ok:
             self.custom_power_applied.emit(msg)
         else:
-            QMessageBox.warning(self, "Modo Custom Lenovo", msg)
+            QMessageBox.warning(self, tr("Modo Custom Lenovo"), tr(msg))
 
     def _on_vrr_button_clicked(self, policy: str):
         ok, msg = self.backend.set_vrr_policy(policy)
@@ -1135,7 +1136,7 @@ class GpuDisplayTab(QWidget):
             self.refresh_display_state()
             self.vrr_policy_changed.emit(policy)
         else:
-            QMessageBox.warning(self, "VRR / Adaptive Sync", msg)
+            QMessageBox.warning(self, tr("VRR / Adaptive Sync"), tr(msg))
 
     def _on_dock_config_changed(self, _val=None):
         prof = str(self.combo_dock_profile.currentData() or "performance")
@@ -1172,7 +1173,7 @@ class GpuDisplayTab(QWidget):
             self.lcd_overdrive_switch.blockSignals(True)
             self.lcd_overdrive_switch.setChecked(not checked)
             self.lcd_overdrive_switch.blockSignals(False)
-            QMessageBox.warning(self, "LCD Overdrive", f"Não foi possível alterar o LCD Overdrive:\n{msg}")
+            QMessageBox.warning(self, tr("LCD Overdrive"), tr(f"Não foi possível alterar o LCD Overdrive:\n{msg}"))
 
     def _build_dynamic_bios_attributes(self):
         while self.bios_dyn_container.count():
@@ -1313,18 +1314,18 @@ class GpuDisplayTab(QWidget):
         ok, msg = self.backend.set_bios_attribute(attr_id, str(val))
         if ok:
             self.refresh_bios_state()
-            QMessageBox.information(self, "Ajuste de BIOS Aplicado", f"{attr_id}: {val}\n{msg}")
+            QMessageBox.information(self, tr("Ajuste de BIOS Aplicado"), f"{attr_id}: {val}\n{msg}")
         else:
-            QMessageBox.warning(self, "Falha ao Gravar BIOS", f"{attr_id}:\n{msg}")
+            QMessageBox.warning(self, tr("Falha ao Gravar BIOS"), f"{attr_id}:\n{msg}")
 
     def _on_apply_bios_enum_attribute(self, attr_id: str, combo: QComboBox):
         val = combo.currentText()
         ok, msg = self.backend.set_bios_attribute(attr_id, val)
         if ok:
             self.refresh_bios_state()
-            QMessageBox.information(self, "Ajuste de BIOS Aplicado", f"{attr_id}: {val}\n{msg}")
+            QMessageBox.information(self, tr("Ajuste de BIOS Aplicado"), f"{attr_id}: {val}\n{msg}")
         else:
-            QMessageBox.warning(self, "Falha ao Gravar BIOS", f"{attr_id}:\n{msg}")
+            QMessageBox.warning(self, tr("Falha ao Gravar BIOS"), f"{attr_id}:\n{msg}")
 
     def _on_toggle_bios_bool_attribute(self, attr_id: str, checked: bool):
         val = "1" if checked else "0"
@@ -1337,7 +1338,7 @@ class GpuDisplayTab(QWidget):
                 sw.blockSignals(True)
                 sw.setChecked(not checked)
                 sw.blockSignals(False)
-            QMessageBox.warning(self, "Falha ao Gravar BIOS", f"{attr_id}:\n{msg}")
+            QMessageBox.warning(self, tr("Falha ao Gravar BIOS"), f"{attr_id}:\n{msg}")
 
     def refresh_bios_state(self, preserve_pending: bool = False):
         is_od_supp = self.backend.is_lcd_overdrive_supported()

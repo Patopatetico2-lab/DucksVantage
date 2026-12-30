@@ -14,6 +14,7 @@ from core.qt_compat import (
     QPushButton, QScrollArea, QStackedWidget, QComboBox, QLineEdit, QFileDialog,
     Qt, Signal, QFont, QMessageBox, QPixmap
 )
+from core.i18n import tr
 from ui.theme_tokens import ThemeTokens
 from ui.components import ToggleSwitch, StatusBadge, SubTabSelector, BasicModeHintBar
 from ui.widgets import KeyCaptureButton
@@ -1027,7 +1028,7 @@ class AutomationTab(QWidget):
         else:
             ok, msg = self.backend.add_app_power_rule(exec_name, raw_choice, label_txt, **extra_kw)
         if not ok:
-            QMessageBox.warning(self, "Regra de Aplicativo", msg)
+            QMessageBox.warning(self, tr("Regra de Aplicativo"), tr(msg))
             return
         self.combo_app_exec.setEditText("")
         self.edit_app_label.clear()
@@ -1110,7 +1111,7 @@ class AutomationTab(QWidget):
         term = self.edit_game_ignore.text().strip()
         ok, msg = self.backend.add_game_ignore_item(term)
         if not ok:
-            QMessageBox.warning(self, "Lista de Exclusões", msg)
+            QMessageBox.warning(self, tr("Lista de Exclusões"), tr(msg))
             return
         self.edit_game_ignore.clear()
         self._rebuild_game_ignore_list()
@@ -1213,7 +1214,7 @@ class AutomationTab(QWidget):
         name = self.edit_preset_name.text().strip()
         ok, msg, _ = self.backend.save_current_as_preset(name)
         if not ok:
-            QMessageBox.warning(self, "Preset Personalizado", msg)
+            QMessageBox.warning(self, tr("Preset Personalizado"), tr(msg))
             return
         self.edit_preset_name.clear()
         self._rebuild_user_presets_list()
@@ -1231,9 +1232,9 @@ class AutomationTab(QWidget):
             return
         ok, msg = self.backend.export_user_preset_to_file(preset_id, dst)
         if ok:
-            QMessageBox.information(self, "Preset Exportado", msg)
+            QMessageBox.information(self, tr("Preset Exportado"), tr(msg))
         else:
-            QMessageBox.warning(self, "Exportar Preset", msg)
+            QMessageBox.warning(self, tr("Exportar Preset"), tr(msg))
 
     def _on_import_user_preset(self):
         src, _ = QFileDialog.getOpenFileName(
@@ -1247,14 +1248,14 @@ class AutomationTab(QWidget):
             self._populate_game_preset_combo()
             self._populate_app_rule_profile_combo()
             self.presets_updated.emit()
-            QMessageBox.information(self, "Preset Importado", msg)
+            QMessageBox.information(self, tr("Preset Importado"), tr(msg))
         else:
-            QMessageBox.warning(self, "Importar Preset", msg)
+            QMessageBox.warning(self, tr("Importar Preset"), tr(msg))
 
     def _on_apply_user_preset(self, preset_id: str, preset_name: str):
         ok, msg = self.backend.apply_user_preset(preset_id)
         if not ok:
-            QMessageBox.warning(self, "Preset Personalizado", f"Não foi possível aplicar o preset '{preset_name}':\n{msg}")
+            QMessageBox.warning(self, tr("Preset Personalizado"), tr(f"Não foi possível aplicar o preset '{preset_name}':\n{msg}"))
             return
         self.refresh_automation_state()
         self.preset_applied.emit(preset_name, msg)

@@ -12,6 +12,7 @@ from core.qt_compat import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame,
     QPushButton, QScrollArea, QApplication, Qt, Signal, QFont, QPixmap, QThread
 )
+from core.i18n import tr
 from ui.theme_tokens import ThemeTokens
 from ui.components import StatusBadge
 
@@ -358,19 +359,19 @@ class DiagnosticsTab(QWidget):
             "error": ("PROBLEMA", ThemeTokens.STATUS_DANGER),
         }
         b_txt, b_col = badge_map.get(overall, ("INFO", ThemeTokens.ACCENT_STEEL))
-        self.overall_badge.setText(b_txt)
+        self.overall_badge.setText(tr(b_txt))
         self.overall_badge.setColor(ThemeTokens.BG_CARD_HOVER, b_col)
 
         prefix = "Verificação de Jogos" if is_game else "Verificação do Sistema"
         ts = report.get("timestamp", "")
         game_name = report.get("detected_game")
         g_suffix = f" • Jogo detectado: {game_name}" if (is_game and game_name) else ""
-        self.lbl_summary.setText(f"{prefix} ({ts}){g_suffix} — {report.get('summary', '')}")
+        self.lbl_summary.setText(f"{tr(prefix)} ({ts}){tr(g_suffix)} — {report.get('summary', '')}")
 
         fixable = list(report.get("fixable_ids") or [])
         self.btn_fix_all.setVisible(bool(fixable))
         if fixable:
-            self.btn_fix_all.setText(f"Corrigir Tudo ({len(fixable)})")
+            self.btn_fix_all.setText(tr(f"Corrigir Tudo ({len(fixable)})"))
 
         steam_cmd = report.get("steam_launch_cmd", "")
         show_steam = bool(is_game and steam_cmd and (self.backend.nvidia_available or self.backend.paths.nvidia_drm_card))

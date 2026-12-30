@@ -207,6 +207,8 @@ class MainWindow(QMainWindow):
         apply_widget_translations(self)
         if hasattr(self, "tray_manager") and getattr(self.tray_manager, "menu", None):
             apply_widget_translations(self.tray_manager.menu)
+        if hasattr(self, "tray_manager") and self.tray_manager:
+            self.tray_manager.update_tray_state(force_tooltip=True)
         if notify:
             self.show_toast("Language: English (US)" if clean == "en_US" else "Idioma: Português (BR)")
 
@@ -223,7 +225,7 @@ class MainWindow(QMainWindow):
         if ok:
             self.show_toast(msg, ThemeTokens.STATUS_GREEN)
         else:
-            QMessageBox.warning(self, "Exportar CSV", msg)
+            QMessageBox.warning(self, tr("Exportar CSV"), tr(msg))
 
     def _build_palette_commands(self) -> List[Dict[str, object]]:
         cmds: List[Dict[str, object]] = [
@@ -695,9 +697,11 @@ class MainWindow(QMainWindow):
         if req_reboot:
             QMessageBox.information(
                 self,
-                "GPU MUX Switch - Reinicialização Necessária",
-                f"O modo de GPU foi configurado para '{mode.upper()}'.\n\n"
-                "Para concluir a ativação no Linux, reinicie o computador ou a sessão gráfica."
+                tr("GPU MUX Switch - Reinicialização Necessária"),
+                tr(
+                    f"O modo de GPU foi configurado para '{mode.upper()}'.\n\n"
+                    "Para concluir a ativação no Linux, reinicie o computador ou a sessão gráfica."
+                )
             )
 
     def _emit_dbus_status(self):
@@ -839,7 +843,7 @@ class MainWindow(QMainWindow):
         if ok:
             self._on_user_preset_applied(preset_name, msg)
         else:
-            QMessageBox.warning(self, "Preset Personalizado", f"Não foi possível aplicar o preset '{preset_name}':\n{msg}")
+            QMessageBox.warning(self, tr("Preset Personalizado"), tr(f"Não foi possível aplicar o preset '{preset_name}':\n{msg}"))
 
     def _apply_refresh_rate_from_tray(self, hz: int):
         ok, msg = self.backend.set_refresh_rate(hz)
@@ -847,7 +851,7 @@ class MainWindow(QMainWindow):
             self._on_refresh_rate_changed(hz)
             self.gpu_display_tab.refresh_display_state()
         else:
-            QMessageBox.warning(self, "Taxa de Atualização", msg)
+            QMessageBox.warning(self, tr("Taxa de Atualização"), tr(msg))
 
     def _on_rgb_changed(self, msg: str):
         self.osd.notify_feature_osd(
@@ -879,7 +883,7 @@ class MainWindow(QMainWindow):
             ok, msg = self.backend.cancel_one_time_full_charge(restore_conservation=True)
         if not ok:
             self.tray_manager.update_tray_state()
-            QMessageBox.warning(self, "Carga 100% Única", msg)
+            QMessageBox.warning(self, tr("Carga 100% Única"), tr(msg))
             return
         self._on_one_time_full_charge_changed(activate)
         self.battery_tab.refresh_display()
@@ -922,9 +926,11 @@ class MainWindow(QMainWindow):
             self._on_profile_changed(next_prof)
         else:
             QMessageBox.warning(
-                self, "Permissão Necessária",
-                f"Não foi possível alternar para o modo '{next_prof}' via Fn + Q.\n"
-                "Clique em 'Configurar Acesso Sem Senha' no topo do Dashboard ou em Config. & Sistema → Hardware & Permissões."
+                self, tr("Permissão Necessária"),
+                tr(
+                    f"Não foi possível alternar para o modo '{next_prof}' via Fn + Q.\n"
+                    "Clique em 'Configurar Acesso Sem Senha' no topo do Dashboard ou em Config. & Sistema → Hardware & Permissões."
+                )
             )
 
     def _apply_profile(self, profile_id: str):
@@ -932,7 +938,7 @@ class MainWindow(QMainWindow):
         if success:
             self._on_profile_changed(profile_id)
         else:
-            QMessageBox.warning(self, "Permissão Necessária", f"Não foi possível alterar o perfil:\n{msg}")
+            QMessageBox.warning(self, tr("Permissão Necessária"), tr(f"Não foi possível alterar o perfil:\n{msg}"))
 
     def _on_cooling_preset_changed(self, preset_id: str, msg: str):
         title_map = {
@@ -989,7 +995,7 @@ class MainWindow(QMainWindow):
         else:
             self.dashboard_tab.item_eco_travel.set_checked(not enable)
             self.tray_manager.update_tray_state()
-            QMessageBox.warning(self, "Permissão Necessária", msg)
+            QMessageBox.warning(self, tr("Permissão Necessária"), tr(msg))
 
     def _apply_game_auto(self, enable: bool):
         self.backend.set_game_auto_switch(enable)
@@ -1015,7 +1021,7 @@ class MainWindow(QMainWindow):
         else:
             self.dashboard_tab.item_conservation.set_checked(not active)
             self.tray_manager.update_tray_state()
-            QMessageBox.warning(self, "Permissão Necessária", f"Não foi possível alterar o Modo de Conservação:\n{msg}")
+            QMessageBox.warning(self, tr("Permissão Necessária"), tr(f"Não foi possível alterar o Modo de Conservação:\n{msg}"))
 
     def _apply_rapid_charge(self, active: bool):
         success, msg = self.backend.set_rapid_charge(active)
@@ -1028,7 +1034,7 @@ class MainWindow(QMainWindow):
         else:
             self.dashboard_tab.item_rapid_charge.set_checked(not active)
             self.tray_manager.update_tray_state()
-            QMessageBox.warning(self, "Permissão Necessária", f"Não foi possível alterar o Carregamento Rápido:\n{msg}")
+            QMessageBox.warning(self, tr("Permissão Necessária"), tr(f"Não foi possível alterar o Carregamento Rápido:\n{msg}"))
 
     def _on_conservation_changed(self, active: bool):
         if active:
@@ -1046,13 +1052,13 @@ class MainWindow(QMainWindow):
         success, msg = self.backend.set_fn_lock(active)
         if not success:
             self.about_tab.refresh_hardware_toggles()
-            QMessageBox.warning(self, "Permissão Necessária", f"Não foi possível alterar o Fn-Lock:\n{msg}")
+            QMessageBox.warning(self, tr("Permissão Necessária"), tr(f"Não foi possível alterar o Fn-Lock:\n{msg}"))
 
     def _apply_usb_charging(self, active: bool):
         success, msg = self.backend.set_usb_charging(active)
         if not success:
             self.about_tab.refresh_hardware_toggles()
-            QMessageBox.warning(self, "Permissão Necessária", msg)
+            QMessageBox.warning(self, tr("Permissão Necessária"), tr(msg))
 
     def _apply_touchpad(self, locked: bool):
         ok, msg = self.backend.set_touchpad_status(locked)
@@ -1060,7 +1066,7 @@ class MainWindow(QMainWindow):
             if getattr(self.dashboard_tab, "item_touchpad", None):
                 self.dashboard_tab.item_touchpad.set_checked(not locked)
             self.tray_manager.update_tray_state()
-            QMessageBox.warning(self, "Touchpad", f"Não foi possível alterar o estado do Touchpad:\n{msg}")
+            QMessageBox.warning(self, tr("Touchpad"), tr(f"Não foi possível alterar o estado do Touchpad:\n{msg}"))
         else:
             if getattr(self.dashboard_tab, "item_touchpad", None):
                 self.dashboard_tab.item_touchpad.set_checked(locked)
@@ -1074,7 +1080,7 @@ class MainWindow(QMainWindow):
         if success:
             self.dashboard_tab.item_kbd_backlight.set_level(level)
         else:
-            QMessageBox.information(self, "Luz do Teclado", msg)
+            QMessageBox.information(self, tr("Luz do Teclado"), tr(msg))
 
     # =========================================================================
     # Ciclo de Polling (200ms) e Telemetria (1500ms)
@@ -1388,7 +1394,7 @@ class MainWindow(QMainWindow):
     def _apply_autostart(self, enabled: bool):
         ok, msg = self.backend.set_autostart_enabled(enabled)
         if not ok:
-            QMessageBox.critical(self, "Erro no Autostart", msg)
+            QMessageBox.critical(self, tr("Erro no Autostart"), tr(msg))
         self._on_autostart_changed(self.backend.get_autostart_enabled())
 
     def _on_autostart_changed(self, enabled: bool):

@@ -841,7 +841,7 @@ class BatteryTab(QWidget):
         pct = self.slider_charge_thr.value()
         ok, msg = self.backend.set_charge_stop_threshold(pct)
         if not ok:
-            QMessageBox.warning(self, "Limite de Carga", msg)
+            QMessageBox.warning(self, tr("Limite de Carga"), tr(msg))
         else:
             self.conservation_changed.emit(self.backend.get_conservation_mode())
             self.refresh_display()
@@ -853,9 +853,11 @@ class BatteryTab(QWidget):
             self.toggle_switch.setChecked(not checked)
             self.toggle_switch.blockSignals(False)
             QMessageBox.warning(
-                self, "Permissão Necessária",
-                f"Não foi possível alterar o Modo de Conservação:\n{msg}\n\n"
-                "Para operar sem senha root, repare as Regras UDEV na aba 'Sobre o Dispositivo'."
+                self, tr("Permissão Necessária"),
+                tr(
+                    f"Não foi possível alterar o Modo de Conservação:\n{msg}\n\n"
+                    "Para operar sem senha root, repare as Regras UDEV na aba 'Sobre o Dispositivo'."
+                )
             )
         else:
             if checked:
@@ -871,7 +873,7 @@ class BatteryTab(QWidget):
             self.toggle_rapid.blockSignals(True)
             self.toggle_rapid.setChecked(not checked)
             self.toggle_rapid.blockSignals(False)
-            QMessageBox.warning(self, "Permissão Necessária", f"Não foi possível alterar o Carregamento Rápido:\n{msg}")
+            QMessageBox.warning(self, tr("Permissão Necessária"), tr(f"Não foi possível alterar o Carregamento Rápido:\n{msg}"))
         else:
             if checked:
                 self.toggle_switch.blockSignals(True)
@@ -888,7 +890,7 @@ class BatteryTab(QWidget):
             self.sw_wifi_low_latency.setChecked(not low_latency_active)
             self.sw_wifi_low_latency.blockSignals(False)
             self.lbl_wifi_ps_desc.setText(msg)
-            QMessageBox.warning(self, "Economia de Rede Wi-Fi", msg)
+            QMessageBox.warning(self, tr("Economia de Rede Wi-Fi"), tr(msg))
             return
         self.lbl_wifi_ps_desc.setText(msg)
         self.refresh_display()
@@ -1071,7 +1073,7 @@ class BatteryTab(QWidget):
             ok, msg = self.backend.start_one_time_full_charge(mode=mode)
             new_st = True
         if not ok:
-            QMessageBox.warning(self, "Carga 100% Única", msg)
+            QMessageBox.warning(self, tr("Carga 100% Única"), tr(msg))
             return
         self.one_time_full_charge_changed.emit(new_st)
         self.refresh_display()
@@ -1123,11 +1125,13 @@ class BatteryTab(QWidget):
             extra = f"\n• ... e mais {len(offenders) - 8} aplicativo(s)." if len(offenders) > 8 else ""
             ans = QMessageBox.question(
                 self,
-                "Confirmar Encerramento de Aplicativos",
-                "Para colocar a placa NVIDIA em repouso, os seguintes aplicativos abertos serão encerrados:\n\n"
-                f"{names_lines}{extra}\n\n"
-                "Salve qualquer trabalho aberto nesses aplicativos antes de continuar.\n"
-                "Deseja encerrá-los agora?",
+                tr("Confirmar Encerramento de Aplicativos"),
+                tr(
+                    "Para colocar a placa NVIDIA em repouso, os seguintes aplicativos abertos serão encerrados:\n\n"
+                    f"{names_lines}{extra}\n\n"
+                    "Salve qualquer trabalho aberto nesses aplicativos antes de continuar.\n"
+                    "Deseja encerrá-los agora?"
+                ),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
@@ -1137,7 +1141,7 @@ class BatteryTab(QWidget):
         else:
             ok, msg = self.backend.release_nvidia_wakelocks(terminate_offenders=False)
         self._refresh_nvidia_drain_card(force=True)
-        QMessageBox.information(self, "Economia GPU NVIDIA", msg)
+        QMessageBox.information(self, tr("Economia GPU NVIDIA"), tr(msg))
 
     def _refresh_nvidia_drain_card(self, force: bool = False):
         if not hasattr(self, "nv_drain_card"):
@@ -1208,7 +1212,7 @@ class BatteryTab(QWidget):
             self.sw_usb_wakeup_block.blockSignals(True)
             self.sw_usb_wakeup_block.setChecked(not blocked)
             self.sw_usb_wakeup_block.blockSignals(False)
-            QMessageBox.warning(self, "Wake-on-USB", msg)
+            QMessageBox.warning(self, tr("Wake-on-USB"), tr(msg))
         self._refresh_usb_wakeup_ui()
 
     def _refresh_usb_wakeup_ui(self):

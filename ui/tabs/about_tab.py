@@ -13,7 +13,7 @@ from core.qt_compat import (
     Qt, Signal, QFont, QThread, QMessageBox, QApplication, QIcon, QPixmap
 )
 from core.backend import APP_VERSION
-from core.i18n import SUPPORTED_LANGUAGES
+from core.i18n import SUPPORTED_LANGUAGES, tr
 from ui.theme_tokens import ThemeTokens, THEME_PRESETS
 from ui.components import StatusBadge, ToggleSwitch, SubTabSelector, BasicModeHintBar
 from core.permissions import PermissionsManager
@@ -1077,7 +1077,7 @@ class AboutTab(QWidget):
         """Cria ou remove ~/.config/autostart/ducksvantage.desktop conforme o switch."""
         ok, msg = self.backend.set_autostart_enabled(checked)
         if not ok:
-            QMessageBox.critical(self, "Erro no Autostart", msg)
+            QMessageBox.critical(self, tr("Erro no Autostart"), tr(msg))
         self.update_autostart_status()
         self.autostart_toggled.emit(self.backend.get_autostart_enabled())
 
@@ -1181,17 +1181,17 @@ class AboutTab(QWidget):
         ok, msg = self.backend.install_kde_plasmoid()
         self.update_kde_integration_status()
         if ok:
-            QMessageBox.information(self, "Widget KDE Plasma 6", msg)
+            QMessageBox.information(self, tr("Widget KDE Plasma 6"), tr(msg))
         else:
-            QMessageBox.warning(self, "Widget KDE Plasma 6", msg)
+            QMessageBox.warning(self, tr("Widget KDE Plasma 6"), tr(msg))
 
     def _install_krunner_action(self):
         ok, msg = self.backend.install_krunner_plugin()
         self.update_kde_integration_status()
         if ok:
-            QMessageBox.information(self, "Plugin KRunner (Alt+Espaço)", msg)
+            QMessageBox.information(self, tr("Plugin KRunner (Alt+Espaço)"), tr(msg))
         else:
-            QMessageBox.warning(self, "Plugin KRunner", msg)
+            QMessageBox.warning(self, tr("Plugin KRunner"), tr(msg))
 
     def _install_udev_action(self):
         if self._udev_worker and self._udev_worker.isRunning():
@@ -1207,10 +1207,10 @@ class AboutTab(QWidget):
         self.btn_install_udev.setEnabled(True)
         self.update_permission_status()
         if success:
-            QMessageBox.information(self, "Permissões do Sistema", message)
+            QMessageBox.information(self, tr("Permissões do Sistema"), tr(message))
             self.permissions_updated.emit()
         else:
-            QMessageBox.critical(self, "Erro na Configuração de Permissões", message)
+            QMessageBox.critical(self, tr("Erro na Configuração de Permissões"), tr(message))
 
     def cleanup_workers(self):
         """Aguarda threads de checagem assíncrona antes de encerrar a janela."""
@@ -1277,11 +1277,13 @@ class AboutTab(QWidget):
     def _on_factory_reset_clicked(self):
         ans = QMessageBox.question(
             self,
-            "Resetar Configurações de Fábrica",
-            "Deseja restaurar todas as configurações do Ducksvantage e controles de hardware "
-            "(ventoinhas, Modo Viagem, brilho, perfis térmicos, TDP, bateria e atalhos) para o padrão de fábrica?\n\n"
-            "• O histórico de saúde da bateria será preservado.\n"
-            "• O modo da GPU MUX não será alterado para evitar reinicialização.",
+            tr("Resetar Configurações de Fábrica"),
+            tr(
+                "Deseja restaurar todas as configurações do Ducksvantage e controles de hardware "
+                "(ventoinhas, Modo Viagem, brilho, perfis térmicos, TDP, bateria e atalhos) para o padrão de fábrica?\n\n"
+                "• O histórico de saúde da bateria será preservado.\n"
+                "• O modo da GPU MUX não será alterado para evitar reinicialização."
+            ),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -1291,9 +1293,9 @@ class AboutTab(QWidget):
         self.refresh_preferences_ui()
         self.settings_reset_completed.emit(msg)
         if ok:
-            QMessageBox.information(self, "Configurações Restauradas", msg)
+            QMessageBox.information(self, tr("Configurações Restauradas"), tr(msg))
         else:
-            QMessageBox.warning(self, "Restauração Parcial", msg)
+            QMessageBox.warning(self, tr("Restauração Parcial"), tr(msg))
 
     def _on_pref_changed(self, _val=None):
         batch = {
@@ -1325,7 +1327,7 @@ class AboutTab(QWidget):
         if ok:
             self.toast_requested.emit(msg, ThemeTokens.STATUS_GREEN)
         else:
-            QMessageBox.critical(self, "Erro no Backup", msg)
+            QMessageBox.critical(self, tr("Erro no Backup"), tr(msg))
 
     def _import_settings_action(self):
         src, _ = QFileDialog.getOpenFileName(
@@ -1339,11 +1341,11 @@ class AboutTab(QWidget):
         if ok:
             self.preferences_changed.emit()
             QMessageBox.information(
-                self, "Backup Importado",
-                f"{msg}\nTodas as abas e preferências foram atualizadas automaticamente."
+                self, tr("Backup Importado"),
+                tr(f"{msg}\nTodas as abas e preferências foram atualizadas automaticamente.")
             )
         else:
-            QMessageBox.critical(self, "Erro ao Importar", msg)
+            QMessageBox.critical(self, tr("Erro ao Importar"), tr(msg))
 
     def _check_updates_action(self):
         if self._update_worker and self._update_worker.isRunning():
@@ -1359,9 +1361,9 @@ class AboutTab(QWidget):
         msg = res.get("message", "")
         self.update_status_lbl.setText(msg)
         if not res.get("ok"):
-            QMessageBox.warning(self, "Verificar Atualizações", msg)
+            QMessageBox.warning(self, tr("Verificar Atualizações"), tr(msg))
         elif res.get("up_to_date"):
-            QMessageBox.information(self, "Ducksvantage Atualizado", msg)
+            QMessageBox.information(self, tr("Ducksvantage Atualizado"), tr(msg))
         else:
             self._show_update_dialog(res)
 
