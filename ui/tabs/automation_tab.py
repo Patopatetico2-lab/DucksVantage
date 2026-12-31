@@ -62,9 +62,9 @@ class AutomationTab(QWidget):
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setStyleSheet("background: transparent;")
 
         container = QWidget()
+        container.setObjectName("tabScrollContent")
         root_layout = QVBoxLayout(container)
         root_layout.setContentsMargins(20, 18, 20, 18)
         root_layout.setSpacing(14)

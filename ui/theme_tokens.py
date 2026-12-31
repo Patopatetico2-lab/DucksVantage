@@ -171,7 +171,7 @@ def render_stylesheet(qss_text: str, theme_id: str) -> str:
     out = qss_text
     for key in (
         "BG_APP", "BG_SIDEBAR", "BG_HEADER", "BG_CARD", "BG_CARD_HOVER",
-        "BG_NAV_ACTIVE", "BORDER_DEFAULT", "BORDER_HOVER",
+        "BG_CARD_ACTIVE", "BG_NAV_ACTIVE", "BORDER_DEFAULT", "BORDER_HOVER",
         "ACCENT_STEEL", "COLOR_PRIMARY", "GRAD_BTN_DARK",
     ):
         out = out.replace(base[key], target[key])

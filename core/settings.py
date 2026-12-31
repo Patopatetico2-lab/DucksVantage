@@ -240,15 +240,19 @@ class SettingsManager:
                             repaired = True
                 if (target == LEGACY_CONFIG_FILE and not os.path.exists(CONFIG_FILE)) or repaired:
                     self.save()
+            except json.JSONDecodeError as e:
+                print(f"[Aviso] Arquivo de configurações corrompido ({e}); criando backup .corrupt.")
+                try:
+                    import shutil
+                    shutil.copy2(target, f"{target}.corrupt")
+                except Exception:
+                    pass
             except Exception as e:
                 print(f"[Aviso] Falha ao ler configurações: {e}")
 
     def save(self):
         """Grava as configurações no disco em formato JSON de forma atômica e segura."""
-        for target_dir, target_file in (
-            (CONFIG_DIR, CONFIG_FILE),
-            ("/tmp/ducksvantage", "/tmp/ducksvantage/settings.json"),
-        ):
+        for target_dir, target_file in ((CONFIG_DIR, CONFIG_FILE),):
             try:
                 os.makedirs(target_dir, exist_ok=True)
                 tmp_fd, tmp_path = tempfile.mkstemp(
@@ -306,16 +310,26 @@ class SettingsManager:
         self.save()
 
     def export_to_file(self, dst_path: str) -> Tuple[bool, str]:
-        """Exporta as configurações atuais para um arquivo JSON de backup."""
+        """Exporta as configurações atuais para um arquivo JSON de backup de forma atômica."""
         if not dst_path:
             return False, "Caminho de destino inválido."
         try:
-            parent = os.path.dirname(os.path.abspath(dst_path))
-            if parent:
-                os.makedirs(parent, exist_ok=True)
-            with open(dst_path, "w", encoding="utf-8") as f:
-                json.dump(self._data, f, indent=4, ensure_ascii=False)
-            return True, f"Backup exportado com sucesso para {os.path.basename(dst_path)}."
+            abs_dst = os.path.abspath(dst_path)
+            parent = os.path.dirname(abs_dst) or "."
+            os.makedirs(parent, exist_ok=True)
+            fd, tmp_path = tempfile.mkstemp(dir=parent, prefix=".export_", suffix=".tmp")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(self._data, f, indent=4, ensure_ascii=False)
+                os.replace(tmp_path, abs_dst)
+            except Exception:
+                if os.path.exists(tmp_path):
+                    try:
+                        os.remove(tmp_path)
+                    except OSError:
+                        pass
+                raise
+            return True, f"Backup exportado com sucesso para {os.path.basename(abs_dst)}."
         except Exception as e:
             return False, f"Falha ao exportar backup: {e}"
 

@@ -119,9 +119,9 @@ class AboutTab(QWidget):
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setStyleSheet("background: transparent;")
 
         container = QWidget()
+        container.setObjectName("tabScrollContent")
         root_layout = QVBoxLayout(container)
         root_layout.setContentsMargins(22, 18, 22, 20)
         root_layout.setSpacing(14)
@@ -888,12 +888,16 @@ class AboutTab(QWidget):
         if async_mode:
             if self._nvme_worker and self._nvme_worker.isRunning():
                 return
+            self._pending_nvme_force = bool(force)
             self._nvme_worker = NvmeHealthWorker(self.backend, force=force, parent=self)
-            self._nvme_worker.finished_scan.connect(lambda drives, f=force: self._render_nvme_drives(drives, force=f))
+            self._nvme_worker.finished_scan.connect(self._on_nvme_scan_finished)
             self._nvme_worker.start()
             return
         drives = self.backend.get_nvme_health_info(force=force)
         self._render_nvme_drives(drives, force=force)
+
+    def _on_nvme_scan_finished(self, drives: list):
+        self._render_nvme_drives(drives, force=bool(getattr(self, "_pending_nvme_force", False)))
 
     def _render_nvme_drives(self, drives: list, force: bool = False):
         self.nvme_card.setVisible(bool(drives))

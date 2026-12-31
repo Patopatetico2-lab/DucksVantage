@@ -42,9 +42,9 @@ class LightingTab(QWidget):
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setStyleSheet("background: transparent;")
 
         container = QWidget()
+        container.setObjectName("tabScrollContent")
         layout = QVBoxLayout(container)
         layout.setContentsMargins(22, 20, 22, 20)
         layout.setSpacing(18)

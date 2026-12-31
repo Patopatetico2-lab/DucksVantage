@@ -132,7 +132,9 @@ class TelemetryBatteryNetworkMixin:
             return False, "Modo de Conservação não suportado neste modelo."
 
         if enable and self.get_rapid_charge():
-            self.set_rapid_charge(False, allow_elevation=allow_elevation)
+            rc_ok, rc_msg = self.set_rapid_charge(False, allow_elevation=allow_elevation)
+            if not rc_ok:
+                return False, f"Falha ao desativar Carregamento Rápido antes da Conservação: {rc_msg}"
 
         if self.paths.conservation_mode and os.path.exists(self.paths.conservation_mode):
             val = "1" if enable else "0"
@@ -173,10 +175,17 @@ class TelemetryBatteryNetworkMixin:
             return False, "Carregamento Rápido não suportado por este modelo."
 
         if enable and self.get_conservation_mode():
-            if self.paths.conservation_mode:
-                PermissionsManager.write_sysfs_value(
+            if self.paths.conservation_mode and os.path.exists(self.paths.conservation_mode):
+                c_ok, c_msg = PermissionsManager.write_sysfs_value(
                     self.paths.conservation_mode, "0", allow_elevation=allow_elevation
                 )
+                if not c_ok:
+                    return False, f"Falha ao desativar Modo de Conservação antes do Carregamento Rápido: {c_msg}"
+                self._last_conservation = False
+            elif self.paths.charge_end_threshold and os.path.exists(self.paths.charge_end_threshold):
+                c_ok, c_msg = self.set_charge_stop_threshold(100, allow_elevation=allow_elevation)
+                if not c_ok:
+                    return False, f"Falha ao remover limite de carga antes do Carregamento Rápido: {c_msg}"
                 self._last_conservation = False
 
         if self.paths.rapid_charge and os.path.exists(self.paths.rapid_charge):
@@ -477,21 +486,18 @@ class TelemetryBatteryNetworkMixin:
         """
         metrics = GPUMetrics()
 
-        # Verificar estado de energia D3cold da GPU NVIDIA antes de invocar comandos
-        if self.paths.nvidia_drm_card:
-            rt_path = os.path.join(self.paths.nvidia_drm_card, "device", "power", "runtime_status")
-            rt_status = (self._read_file_text(rt_path) or "active").lower()
-            if "suspend" in rt_status:
-                self._cached_gpu_throttle_reasons = []
-                metrics.available = False
-                metrics.vendor = "NVIDIA"
-                metrics.name = self._cached_gpu_name or "NVIDIA GeForce (Optimus)"
-                metrics.short_name = self._cached_gpu_short if self._cached_gpu_short != "GPU" else "GPU NVIDIA"
-                metrics.runtime_state = "D3cold"
-                return metrics
+        # Verificar estado de energia D3cold da GPU NVIDIA antes de invocar comandos (fail-closed)
+        if self._is_nvidia_suspended():
+            self._cached_gpu_throttle_reasons = []
+            metrics.available = False
+            metrics.vendor = "NVIDIA"
+            metrics.name = self._cached_gpu_name or "NVIDIA GeForce (Optimus)"
+            metrics.short_name = self._cached_gpu_short if self._cached_gpu_short != "GPU" else "GPU NVIDIA"
+            metrics.runtime_state = "D3cold"
+            return metrics
 
         # 1. Tentativa via pynvml (NVIDIA)
-        if self._nvml_initialized:
+        if self._nvml_initialized and time.time() >= getattr(self, "_nvml_cooldown_until", 0.0):
             try:
                 handle = pynvml.nvmlDeviceGetHandleByIndex(0)
                 raw_name = pynvml.nvmlDeviceGetName(handle)
@@ -551,10 +557,12 @@ class TelemetryBatteryNetworkMixin:
                     throttle_reasons=thr_reasons,
                 )
             except Exception:
-                pass
+                # Cooldown curto antes de tentar fallback nvidia-smi para evitar acordar/travar GPU em loop
+                self._nvml_cooldown_until = time.time() + 5.0
+                return metrics
 
         # 2. Tentativa via nvidia-smi
-        if self.nvidia_available and shutil.which("nvidia-smi"):
+        if self.nvidia_available and shutil.which("nvidia-smi") and not self._is_nvidia_suspended():
             now = time.time()
             if now - self._last_nvidia_smi_time < 2.5:
                 if self._cached_nvidia_metrics is not None:

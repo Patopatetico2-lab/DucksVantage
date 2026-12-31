@@ -14,6 +14,11 @@ QLabel {
     border: none;
 }
 
+QScrollArea, QWidget#tabScrollContent {
+    background-color: transparent;
+    border: none;
+}
+
 /* ====================================================================
    Barra Superior Discreta (Slim Header Bar)
    ==================================================================== */
@@ -136,12 +141,61 @@ QComboBox:hover, QLineEdit:hover, QComboBox:focus, QLineEdit:focus {
     border-color: #60a5fa;
 }
 
+QComboBox {
+    combobox-popup: 0;
+}
+
+QComboBoxPrivateContainer {
+    background-color: #1c1e22;
+    border: 1px solid #2c3037;
+}
+
 QComboBox QAbstractItemView {
-    background-color: #202328;
+    background-color: #1c1e22;
     color: #f4f5f7;
     border: 1px solid #2c3037;
     selection-background-color: #222936;
     selection-color: #f4f5f7;
+    outline: none;
+    padding: 4px;
+}
+
+QComboBox QAbstractItemView::item {
+    min-height: 26px;
+    padding: 4px 10px;
+    border-radius: 4px;
+    background-color: #1c1e22;
+    color: #f4f5f7;
+}
+
+QComboBox QAbstractItemView::item:selected,
+QComboBox QAbstractItemView::item:hover {
+    background-color: #222936;
+    color: #f4f5f7;
+}
+
+QMenu {
+    background-color: #1c1e22;
+    color: #f4f5f7;
+    border: 1px solid #2c3037;
+    padding: 4px;
+}
+
+QMenu::item {
+    padding: 6px 20px;
+    border-radius: 4px;
+    background-color: transparent;
+}
+
+QMenu::item:selected {
+    background-color: #222936;
+    color: #60a5fa;
+}
+
+QMenu::separator {
+    height: 1px;
+    background-color: #2c3037;
+    margin: 4px 8px;
 }
 
 QSlider::groove:horizontal {

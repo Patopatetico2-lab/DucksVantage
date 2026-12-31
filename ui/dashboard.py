@@ -272,9 +272,9 @@ class VantageDashboardView(QWidget):
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setStyleSheet("background: transparent;")
 
         container = QWidget()
+        container.setObjectName("tabScrollContent")
         main_layout = QHBoxLayout(container)
         main_layout.setContentsMargins(12, 12, 12, 12)
         main_layout.setSpacing(10)

@@ -42,9 +42,9 @@ class PerformanceTab(QWidget):
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setStyleSheet("background: transparent;")
 
         container = QWidget()
+        container.setObjectName("tabScrollContent")
         layout = QVBoxLayout(container)
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(16)
@@ -701,8 +701,9 @@ class PerformanceTab(QWidget):
 
         # Watchdog banner
         self.uv_watchdog_frame = QFrame()
+        self.uv_watchdog_frame.setObjectName("uvWatchdogFrame")
         self.uv_watchdog_frame.setStyleSheet(
-            f"background-color: #292015; border: 1px solid {ThemeTokens.COLOR_WARNING}; border-radius: 8px; padding: 8px 12px;"
+            f"QFrame#uvWatchdogFrame {{ background-color: #292015; border: 1px solid {ThemeTokens.COLOR_WARNING}; border-radius: 8px; padding: 8px 12px; }}"
         )
         wd_row = QHBoxLayout(self.uv_watchdog_frame)
         self.lbl_uv_watchdog = QLabel(

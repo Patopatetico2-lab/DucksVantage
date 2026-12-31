@@ -490,21 +490,18 @@ class SmartFeaturesMixin:
         if self.paths.nvidia_pci_power_control and os.path.exists(self.paths.nvidia_pci_power_control):
             pci_ctrl = (self._read_file_text(self.paths.nvidia_pci_power_control) or "auto").strip()
 
-        if self.paths.nvidia_drm_card:
-            rt_path = os.path.join(self.paths.nvidia_drm_card, "device", "power", "runtime_status")
-            rt_status = (self._read_file_text(rt_path) or "active").lower()
-            if "suspend" in rt_status:
-                res = {
-                    "supported": bool(self.features.nvidia_wakelock_detect),
-                    "gpu_awake": False,
-                    "runtime_state": "D3cold",
-                    "pci_power_control": pci_ctrl,
-                    "processes": [],
-                    "offenders": [],
-                }
-                self._cached_nvidia_wakelocks = res
-                self._last_nvidia_wakelock_scan = now
-                return res
+        if self._is_nvidia_suspended():
+            res = {
+                "supported": bool(self.features.nvidia_wakelock_detect),
+                "gpu_awake": False,
+                "runtime_state": "D3cold",
+                "pci_power_control": pci_ctrl,
+                "processes": [],
+                "offenders": [],
+            }
+            self._cached_nvidia_wakelocks = res
+            self._last_nvidia_wakelock_scan = now
+            return res
 
         if not self.features.nvidia_wakelock_detect:
             res = {

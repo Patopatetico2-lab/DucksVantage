@@ -226,11 +226,18 @@ EN_US = {
     "Duração:": "Duration:",
     "1,2s (Rápido)": "1.2s (Fast)",
     "1,8s (Padrão)": "1.8s (Default)",
+    "2,8s": "2.8s",
+    "4,0s (Longo)": "4.0s (Long)",
+    "Inferior Central": "Bottom Center",
+    "Topo Central": "Top Center",
+    "Canto Superior Direito": "Top Right",
     "Testar OSD": "Test OSD",
     "Minimizar para a bandeja do sistema ao clicar em Fechar (X)": "Minimize to system tray when clicking Close (X)",
     "Idioma / Language:": "Language:",
     "Tema Visual:": "Visual Theme:",
     "Obsidiana (Azul-Aço)": "Obsidian (Steel Blue)",
+    "Legion (Vermelho)": "Legion (Red)",
+    "Esmeralda (Eco)": "Emerald (Eco)",
     "Alto Contraste": "High Contrast",
     "Alternar perfil térmico automaticamente entre Tomada (AC) e Bateria": "Auto-switch thermal profile between AC Power and Battery",
     "Perfil na Tomada (AC):": "On AC Power:",
@@ -491,6 +498,7 @@ EN_US = {
     "Ativar / Desativar Conservação da Bateria (80%)": "Toggle Battery Conservation (80%)",
     "Alternar Taxa de Atualização de Tela (Fn+R)": "Toggle Display Refresh Rate (Fn+R)",
     "Silenciar / Ativar Microfone": "Mute / Unmute Microphone",
+    "Bloquear / Desbloquear Touchpad": "Lock / Unlock Touchpad",
     "Executar Comando ou Script Personalizado": "Run Custom Command or Script",
     "Comando ou script (ex: /usr/bin/konsole ou ~/.local/bin/script.sh)": "Command or script (e.g., /usr/bin/konsole or ~/.local/bin/script.sh)",
     "Gatilhos Automáticos (Bateria Baixa & Horário Silencioso)": "Automatic Triggers (Low Battery & Quiet Hours)",
@@ -959,6 +967,10 @@ def _translate_en(text: str) -> str:
     hit = EN_US.get(text)
     if hit is not None:
         return hit
+    if "&&" in text:
+        hit_amp = EN_US.get(text.replace("&&", "&"))
+        if hit_amp is not None:
+            return hit_amp.replace("&&", "&").replace("&", "&&")
     for rx, repl in _EN_PATTERNS:
         m = rx.match(text)
         if m:

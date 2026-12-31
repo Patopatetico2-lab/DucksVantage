@@ -1501,10 +1501,23 @@ class TestNewFeatures(unittest.TestCase):
                 self.assertEqual(tr("Controlada pelo EC (Automática)"), "EC Controlled (Automatic)")
                 self.assertEqual(win.btn_mode_basic.text(), "Basic")
                 self.assertEqual(win.btn_mode_advanced.text(), "Advanced")
+                self.assertEqual(win.about_tab.sub_tabs.buttons[0].text(), "Preferences && Integration")
+                self.assertEqual(
+                    [win.about_tab.combo_osd_position.itemText(i) for i in range(win.about_tab.combo_osd_position.count())],
+                    ["Bottom Center", "Top Center", "Top Right"],
+                )
+                from core.qt_compat import QWidget
+                unqualified = [
+                    w.__class__.__name__
+                    for w in win.findChildren(QWidget)
+                    if w.styleSheet() and "{" not in w.styleSheet() and w.findChildren(QWidget)
+                ]
+                self.assertEqual(unqualified, [])
 
                 win.apply_ui_language("pt_BR")
                 self.assertEqual(win.btn_mode_basic.text(), "Básico")
                 self.assertEqual(win.btn_mode_advanced.text(), "Avançado")
+                self.assertEqual(win.about_tab.sub_tabs.buttons[0].text(), "Preferências && Integração")
                 win._quit_app()
                 win.close()
         finally:

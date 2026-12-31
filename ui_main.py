@@ -493,6 +493,9 @@ class MainWindow(QMainWindow):
             if not has_gpu_disp and self.stack.currentIndex() == 5:
                 self._switch_tab(0)
 
+        if get_language() == "en_US":
+            apply_widget_translations(self)
+
     def _switch_tab(self, index: int):
         self.stack.setCurrentIndex(index)
         for i, btn in enumerate(self.nav_buttons):
@@ -509,6 +512,8 @@ class MainWindow(QMainWindow):
                 btn.setIcon(ic_off)
             btn.style().unpolish(btn)
             btn.style().polish(btn)
+        if get_language() == "en_US":
+            apply_widget_translations(self)
 
         # Atualizar dados da aba selecionada imediatamente
         if index == 0:
@@ -1363,10 +1368,6 @@ class MainWindow(QMainWindow):
 
         self._update_header_profile_pill()
         self.tray_manager.update_tray_state()
-        if get_language() == "en_US":
-            apply_widget_translations(self)
-            if getattr(self.tray_manager, "menu", None):
-                apply_widget_translations(self.tray_manager.menu)
 
     def _update_header_profile_pill(self):
         self.header_eco_pill.setVisible(bool(self.backend.features.eco_travel and self.backend.get_eco_travel_mode()))

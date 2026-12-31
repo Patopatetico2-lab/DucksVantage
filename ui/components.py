@@ -95,6 +95,10 @@ class SubTabSelector(QFrame):
     """Barra segmentada compacta em pílulas para organizar sub-abas sem rolagem longa."""
     tab_selected = Signal(int)
 
+    @staticmethod
+    def _escape_amp(text: str) -> str:
+        return str(text).replace("&&", "&").replace("&", "&&")
+
     def __init__(self, tabs: List[Tuple[str, str]], parent=None):
         super().__init__(parent)
         self._current_index = 0
@@ -114,7 +118,7 @@ class SubTabSelector(QFrame):
         layout.setSpacing(4)
 
         for idx, (tab_id, label) in enumerate(tabs):
-            btn = QPushButton(label)
+            btn = QPushButton(self._escape_amp(label))
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setFixedHeight(28)
@@ -172,7 +176,7 @@ class SubTabSelector(QFrame):
 
     def set_tab_title(self, index: int, title: str):
         if 0 <= index < len(self.buttons):
-            self.buttons[index].setText(str(title))
+            self.buttons[index].setText(self._escape_amp(title))
 
 
 class BasicModeHintBar(QFrame):

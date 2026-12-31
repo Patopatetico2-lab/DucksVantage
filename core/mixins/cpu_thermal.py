@@ -377,12 +377,12 @@ class CpuThermalUndervoltMixin:
             return True
         deadline = time.time() + max(0.05, float(timeout_s))
         while time.time() < deadline:
-            rt = (self._read_file_text(rt_path) or "active").lower()
-            if "suspend" not in rt:
+            rt = self._read_file_text(rt_path)
+            if rt and "suspend" not in rt.lower():
                 return True
             time.sleep(0.05)
-        rt_end = (self._read_file_text(rt_path) or "active").lower()
-        return "suspend" not in rt_end
+        rt_end = self._read_file_text(rt_path)
+        return bool(rt_end and "suspend" not in rt_end.lower())
 
     def wake_nvidia_gpu(
         self,
@@ -618,11 +618,7 @@ class CpuThermalUndervoltMixin:
 
             if cfg["gpu_d3cold"] and self.paths.nvidia_pci_power_control:
                 cur_pci = (self._read_file_text(self.paths.nvidia_pci_power_control) or "auto").strip().lower()
-                was_awake = True
-                if self.paths.nvidia_drm_card:
-                    rt_p = os.path.join(self.paths.nvidia_drm_card, "device", "power", "runtime_status")
-                    rt_s = (self._read_file_text(rt_p) or "active").lower()
-                    was_awake = "suspend" not in rt_s
+                was_awake = not self._is_nvidia_suspended()
                 self.settings.update_many({
                     "pre_eco_gpu_pci_control": cur_pci if cur_pci in ("on", "auto") else "auto",
                     "pre_eco_gpu_was_awake": was_awake,

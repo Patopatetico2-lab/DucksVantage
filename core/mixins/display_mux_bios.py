@@ -1359,11 +1359,9 @@ class DisplayMuxBiosMixin:
         }
         if not self.nvidia_available:
             return res
-        if self.paths.nvidia_drm_card:
-            rt_p = os.path.join(self.paths.nvidia_drm_card, "device", "power", "runtime_status")
-            if "suspend" in (self._read_file_text(rt_p) or "active").lower():
-                res["supported"] = True
-                return res
+        if self._is_nvidia_suspended():
+            res["supported"] = True
+            return res
 
         from core.mixins.telemetry_battery import HAS_PYNVML, pynvml
         if HAS_PYNVML and getattr(self, "_nvml_initialized", False):

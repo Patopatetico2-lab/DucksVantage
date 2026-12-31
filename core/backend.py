@@ -19,7 +19,7 @@ import time
 import platform
 import subprocess
 import shutil
-import urllib.request
+import urllib.request  # Re-exported for tests/mixins patching core.backend.urllib.request
 import psutil
 from typing import List, Dict, Optional, Tuple, Any, Set
 
@@ -372,6 +372,13 @@ class HardwareBackend(
                 except Exception:
                     pass
             self._dock_lid_proc = None
+
+        if HAS_PYNVML and getattr(self, "_nvml_initialized", False):
+            try:
+                pynvml.nvmlShutdown()
+            except Exception:
+                pass
+            self._nvml_initialized = False
 
     def __del__(self):
         try:
@@ -964,9 +971,28 @@ class HardwareBackend(
             pos2 = next((p for p in self._fan2_candidates if self._read_file_int(p, 0) > 0), None)
             self.paths.fan2_input = pos2 or self._fan2_candidates[0]
 
+    def _is_nvidia_suspended(self) -> bool:
+        """
+        Verifica se a dGPU NVIDIA está suspensa em D3cold via runtime_status.
+        Comportamento fail-closed: se `nvidia_drm_card` existe mas `runtime_status`
+        não pôde ser lido, assume suspensa para nunca acordar a GPU por engano.
+        """
+        if not self.paths.nvidia_drm_card:
+            return False
+        rt_path = os.path.join(self.paths.nvidia_drm_card, "device", "power", "runtime_status")
+        if not os.path.exists(rt_path):
+            return False
+        raw = self._read_file_text(rt_path)
+        if not raw:
+            return True
+        return "suspend" in raw.lower()
+
     def _scan_gpus(self) -> None:
         """Identifica GPUs dedicadas (NVIDIA/AMD) e integradas (Intel/AMD) via DRM e NVML."""
-        for card_path in sorted(glob.glob("/sys/class/drm/card[0-9]")):
+        for card_path in sorted(glob.glob("/sys/class/drm/card[0-9]*")):
+            base = os.path.basename(card_path)
+            if not base[4:].isdigit():
+                continue
             uevent = self._read_file_text(os.path.join(card_path, "device", "uevent")) or ""
             if "DRIVER=nvidia" in uevent or "10DE:" in uevent.upper():
                 self.paths.nvidia_drm_card = card_path
@@ -978,7 +1004,8 @@ class HardwareBackend(
                     self.paths.igpu_drm_card = card_path
 
         self.nvidia_available = shutil.which("nvidia-smi") is not None or bool(self.paths.nvidia_drm_card)
-        if HAS_PYNVML and self.nvidia_available:
+        # Nunca chamar nvmlInit() se a dGPU estiver em D3cold (acordaria a GPU no startup/CLI)
+        if HAS_PYNVML and self.nvidia_available and not self._is_nvidia_suspended():
             try:
                 pynvml.nvmlInit()
                 self._nvml_initialized = True
@@ -1761,6 +1788,16 @@ class HardwareBackend(
             if cur_cons != self._last_conservation:
                 self._last_conservation = cur_cons
                 events.append({"type": "conservation_changed", "value": cur_cons})
+
+        # 5. Verificar Rapid Charge externo
+        if self.paths.rapid_charge or self.paths.charge_types:
+            cur_rapid = self.get_rapid_charge()
+            last_rapid = getattr(self, "_last_rapid_charge", None)
+            if last_rapid is None:
+                self._last_rapid_charge = cur_rapid
+            elif cur_rapid != last_rapid:
+                self._last_rapid_charge = cur_rapid
+                events.append({"type": "rapid_charge_changed", "value": cur_rapid})
 
         # 6. Verificar Brilho do Teclado (Fn + Espaço)
         if self.paths.kbd_backlight:

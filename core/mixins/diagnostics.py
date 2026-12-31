@@ -112,12 +112,9 @@ class DiagnosticsHealthMixin:
 
         info["powerd_state"] = self._query_systemd_service_state("nvidia-powerd.service")
 
-        if self.paths.nvidia_drm_card:
-            rt_path = os.path.join(self.paths.nvidia_drm_card, "device", "power", "runtime_status")
-            rt_status = (self._read_file_text(rt_path) or "active").lower()
-            if "suspend" in rt_status:
-                info["suspended_d3cold"] = True
-                return info
+        if self._is_nvidia_suspended():
+            info["suspended_d3cold"] = True
+            return info
 
         gpu_m = self.get_gpu_metrics()
         if gpu_m.available and gpu_m.vendor == "NVIDIA":

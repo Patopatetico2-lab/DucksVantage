@@ -48,9 +48,9 @@ class GpuDisplayTab(QWidget):
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setStyleSheet("background: transparent;")
 
         container = QWidget()
+        container.setObjectName("tabScrollContent")
         layout = QVBoxLayout(container)
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(16)
@@ -233,7 +233,7 @@ class GpuDisplayTab(QWidget):
         cp_q_lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100}; font-size: 11px;")
         cp_q_row.addWidget(cp_q_lbl, stretch=1)
 
-        self.btn_cp_cool = QPushButton("Jogos Frios & Silenciosos")
+        self.btn_cp_cool = QPushButton("Jogos Frios && Silenciosos")
         self.btn_cp_cool.setProperty("class", "secondaryButton")
         self.btn_cp_cool.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_cp_cool.setFixedHeight(30)

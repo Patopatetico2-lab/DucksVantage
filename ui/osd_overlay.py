@@ -233,8 +233,21 @@ class VantageOSDOverlay(QWidget):
                     changed = True
 
             if changed or not os.path.exists(rules_path) or os.path.getsize(rules_path) == 0:
-                with open(rules_path, "w", encoding="utf-8") as f:
-                    cp.write(f, space_around_delimiters=False)
+                import tempfile
+                rules_dir = os.path.dirname(rules_path) or "."
+                os.makedirs(rules_dir, exist_ok=True)
+                fd, tmp_rules = tempfile.mkstemp(prefix=".kwinrulesrc_", suffix=".tmp", dir=rules_dir)
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8") as f:
+                        cp.write(f, space_around_delimiters=False)
+                    os.replace(tmp_rules, rules_path)
+                except Exception:
+                    if os.path.exists(tmp_rules):
+                        try:
+                            os.remove(tmp_rules)
+                        except OSError:
+                            pass
+                    raise
                 try:
                     if QT_LIB == "PySide6":
                         from PySide6.QtDBus import QDBusConnection, QDBusMessage
@@ -333,7 +346,7 @@ class VantageOSDOverlay(QWidget):
                     ]
                     if icon_path and os.path.exists(icon_path):
                         cmd.extend(["-i", icon_path])
-                    cmd.extend([title, subtitle])
+                    cmd.extend([tr(title), tr(subtitle)])
                     self._notify_procs = [p for p in self._notify_procs if p.poll() is None]
                     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
                     if proc is not None and hasattr(proc, "poll"):
