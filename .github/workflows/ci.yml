@@ -31,11 +31,12 @@ jobs:
       - name: Instalar dependências de teste
         run: |
           python3 -m pip install --upgrade pip
-          python3 -m pip install PyQt6 psutil nvidia-ml-py
+          python3 -m pip install PyQt6 psutil nvidia-ml-py ruff
 
-      - name: Validar sintaxe e executar suíte de testes
+      - name: Validar sintaxe, lint e executar suíte de testes
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
           python3 -m compileall -q main.py ui_main.py setup.py core ui
+          ruff check main.py ui_main.py setup.py core ui
           python3 -m unittest discover -s tests -v

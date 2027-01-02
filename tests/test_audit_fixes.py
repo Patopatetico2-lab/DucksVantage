@@ -44,7 +44,7 @@ class TestAuditFixes(unittest.TestCase):
         self._p_cfg_dir = patch("core.settings.CONFIG_DIR", self.tmpdir.name)
         self._p_cfg_file.start()
         self._p_cfg_dir.start()
-        self.backend = HardwareBackend()
+        self.backend = HardwareBackend(skip_scan=True)
 
     def tearDown(self):
         self.backend.close()

@@ -20,10 +20,7 @@ from core.models import BatteryInfo, DisplayRefreshInfo, GpuMuxInfo, HardwareFea
 
 
 def _isolated_backend() -> HardwareBackend:
-    with patch.object(HardwareBackend, "scan_hardware", return_value=None), \
-         patch.object(HardwareBackend, "record_battery_snapshot", return_value=[]), \
-         patch.object(HardwareBackend, "_init_evdev_listeners", return_value=None):
-        backend = HardwareBackend()
+    backend = HardwareBackend(skip_scan=True)
     backend.features = HardwareFeatures(
         platform_profile=True,
         available_profiles=["low-power", "balanced", "performance", "max-power"],
@@ -871,13 +868,12 @@ class TestNewFeatures(unittest.TestCase):
                 self.assertEqual(fh.read().strip(), "75")
             self.assertEqual(self.backend.get_active_cooling_preset(), "cool")
 
-            # apply_cooling_preset("max") sem fan_control ativa max-power quando suportado
-            ok_max, _ = self.backend.apply_cooling_preset("max", allow_elevation=False)
-            self.assertTrue(ok_max)
+            # Sem fan_control (sem fan_fullspeed nem PWM), apply_cooling_preset("max") recusa e explica o motivo
+            ok_max, msg_max = self.backend.apply_cooling_preset("max", allow_elevation=False)
+            self.assertFalse(ok_max)
+            self.assertIn("fan_fullspeed", msg_max)
             with open(pp_file, "r", encoding="utf-8") as fh:
-                self.assertEqual(fh.read().strip(), "max-power")
-            # Desacoplado: sem override manual/fan_mode=3, perfil max-power reporta EC automático ('auto')
-            self.assertEqual(self.backend.get_active_cooling_preset(), "auto")
+                self.assertEqual(fh.read().strip(), "custom")
 
     def test_hwmon_fan_target_discovery_and_curve_apply(self):
         """_scan_hwmon detecta fan*_target e apply_dynamic_fan_curve_tick grava RPM proporcional."""
@@ -930,7 +926,7 @@ class TestNewFeatures(unittest.TestCase):
             self.assertEqual(fm.rpm, 2100)
 
     def test_loq_fan_mode_manual_guardrail_and_auto_reset(self):
-        """VPC2004 fan_mode + manual_fan_speed respeitam guardrail térmico e zeram fan1_target/fan_mode em Auto."""
+        """fan_fullspeed + manual_fan_speed respeitam guardrail térmico, zeram fan1_target/fan_fullspeed em Auto e nunca escrevem fan_mode=2."""
         from core.qt_compat import QApplication
         from ui.tabs.performance_tab import PerformanceTab
 
@@ -938,11 +934,13 @@ class TestNewFeatures(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             fm_file = os.path.join(td, "fan_mode")
+            fs_file = os.path.join(td, "fan_fullspeed")
             pp_file = os.path.join(td, "profile")
             pp_choices = os.path.join(td, "choices")
             tgt_file = os.path.join(td, "fan1_target")
             for p, val in [
                 (fm_file, "133\n"),
+                (fs_file, "0\n"),
                 (pp_file, "balanced\n"),
                 (pp_choices, "low-power balanced performance max-power custom\n"),
                 (tgt_file, "0\n"),
@@ -955,17 +953,20 @@ class TestNewFeatures(unittest.TestCase):
             self.backend.features.max_power_profile = True
             self.backend._is_wmi_gamezone = True
             self.backend.paths.fan_mode = fm_file
+            self.backend._fan_fullspeed_path = fs_file
             self.backend.paths.platform_profile = pp_file
             self.backend.paths.platform_profile_choices = pp_choices
             self.backend._platform_profile_paths = [pp_file]
             self.backend._hwmon_pwm_nodes = []
             self.backend._hwmon_fan_targets = [(tgt_file, None, 1500, 5400)]
 
-            # Turbo Máximo aciona max-power + fan_mode="2" + fan1_target=5400
+            # Turbo Máximo aciona fan_fullspeed="1" + fan1_target=5400 sem tocar em fan_mode
             ok_max, _ = self.backend.apply_cooling_preset("max", allow_elevation=False)
             self.assertTrue(ok_max)
+            with open(fs_file, "r", encoding="utf-8") as fh:
+                self.assertEqual(fh.read().strip(), "1")
             with open(fm_file, "r", encoding="utf-8") as fh:
-                self.assertEqual(fh.read().strip(), "2")
+                self.assertEqual(fh.read().strip(), "133")
             with open(tgt_file, "r", encoding="utf-8") as fh:
                 self.assertEqual(fh.read().strip(), "5400")
 
@@ -977,11 +978,13 @@ class TestNewFeatures(unittest.TestCase):
                 applied = self.backend.apply_dynamic_fan_curve_tick(force=True)
             self.assertGreaterEqual(applied, 95)
 
-            # Automático limpa fan_mode="0" e fan1_target="0"
+            # Automático limpa fan_fullspeed="0" e fan1_target="0", fan_mode intacto
             ok_auto, _ = self.backend.apply_cooling_preset("auto", allow_elevation=False)
             self.assertTrue(ok_auto)
-            with open(fm_file, "r", encoding="utf-8") as fh:
+            with open(fs_file, "r", encoding="utf-8") as fh:
                 self.assertEqual(fh.read().strip(), "0")
+            with open(fm_file, "r", encoding="utf-8") as fh:
+                self.assertEqual(fh.read().strip(), "133")
             with open(tgt_file, "r", encoding="utf-8") as fh:
                 self.assertEqual(fh.read().strip(), "0")
 
@@ -1004,6 +1007,7 @@ class TestNewFeatures(unittest.TestCase):
             pp_file = os.path.join(td, "profile")
             pp_choices = os.path.join(td, "choices")
             fm_file = os.path.join(td, "fan_mode")
+            fs_file = os.path.join(td, "fan_fullspeed")
             cons_file = os.path.join(td, "conservation_mode")
             turbo_file = os.path.join(td, "no_turbo")
             tp_file = os.path.join(td, "touchpad")
@@ -1012,7 +1016,8 @@ class TestNewFeatures(unittest.TestCase):
             for p, val in [
                 (pp_file, "performance\n"),
                 (pp_choices, "low-power balanced performance custom\n"),
-                (fm_file, "3\n"),
+                (fm_file, "133\n"),
+                (fs_file, "1\n"),
                 (cons_file, "1\n"),
                 (turbo_file, "1\n"),
                 (tp_file, "1\n"),
@@ -1026,6 +1031,7 @@ class TestNewFeatures(unittest.TestCase):
             self.backend.paths.platform_profile_choices = pp_choices
             self.backend._platform_profile_paths = [pp_file]
             self.backend.paths.fan_mode = fm_file
+            self.backend._fan_fullspeed_path = fs_file
             self.backend.paths.conservation_mode = cons_file
             self.backend.paths.cpu_turbo_intel = turbo_file
             self.backend.paths.touchpad = tp_file
@@ -1059,7 +1065,8 @@ class TestNewFeatures(unittest.TestCase):
             self.assertEqual(self.backend.settings.get("battery_history"), sample_hist)
             for p_chk, expected in [
                 (pp_file, "balanced"),
-                (fm_file, "0"),
+                (fs_file, "0"),
+                (fm_file, "133"),
                 (cons_file, "0"),
                 (turbo_file, "0"),
                 (pl1_file, "45000000"),
@@ -1078,7 +1085,7 @@ class TestNewFeatures(unittest.TestCase):
         app = QApplication.instance() or QApplication(["ducksvantage", "-platform", "offscreen"])
         QFont.insertSubstitution("Inter", "DejaVu Sans")
         QFont.insertSubstitution("Noto Sans", "DejaVu Sans")
-        real_backend = HardwareBackend()
+        real_backend = HardwareBackend(skip_scan=True)
         win = MainWindow(real_backend)
         win.setStyleSheet(win.styleSheet().replace('"Inter", "Noto Sans", "Segoe UI", "Roboto"', '"DejaVu Sans"'))
         win.resize(960, 640)
@@ -1151,10 +1158,12 @@ class TestNewFeatures(unittest.TestCase):
             pp_file = os.path.join(td, "profile")
             pp_choices = os.path.join(td, "choices")
             fm_file = os.path.join(td, "fan_mode")
+            fs_file = os.path.join(td, "fan_fullspeed")
             for p, val in [
                 (pp_file, "max-power\n"),
                 (pp_choices, "low-power balanced performance max-power\n"),
-                (fm_file, "3\n"),
+                (fm_file, "133\n"),
+                (fs_file, "1\n"),
             ]:
                 with open(p, "w", encoding="utf-8") as fh:
                     fh.write(val)
@@ -1163,14 +1172,17 @@ class TestNewFeatures(unittest.TestCase):
             self.backend.paths.platform_profile_choices = pp_choices
             self.backend._platform_profile_paths = [pp_file]
             self.backend.paths.fan_mode = fm_file
+            self.backend._fan_fullspeed_path = fs_file
             self.backend.settings.set("manual_fan_enabled", True)
             self.backend._fan_override_applied_by_app = True
 
             ok, _ = self.backend.set_platform_profile("low-power", allow_elevation=False)
             self.assertTrue(ok)
             self.assertFalse(self.backend.settings.get("manual_fan_enabled"))
-            with open(fm_file, encoding="utf-8") as fh:
+            with open(fs_file, encoding="utf-8") as fh:
                 self.assertEqual(fh.read().strip(), "0")
+            with open(fm_file, encoding="utf-8") as fh:
+                self.assertEqual(fh.read().strip(), "133")
 
             # Instância secundária (como CLI --status) não apaga manual_fan_enabled ao fechar
             self.backend.settings.set("manual_fan_enabled", True)
@@ -1179,7 +1191,7 @@ class TestNewFeatures(unittest.TestCase):
             self.assertTrue(self.backend.settings.get("manual_fan_enabled"))
 
     def test_binary_fan_boost_honest_ui_and_wmi_apply_visible(self):
-        """LOQ 15IAX9E (fan_mode binário sem PWM): oculta slider falso, exibe botão boost + WMI apply e pulsa 0->2."""
+        """Driver legion/legion_laptop (fan_fullspeed binário sem PWM): oculta slider falso, exibe boost + WMI apply e escreve 1/0 sem tocar em fan_mode."""
         from core.qt_compat import QApplication
         from ui.tabs.performance_tab import PerformanceTab
 
@@ -1192,6 +1204,7 @@ class TestNewFeatures(unittest.TestCase):
             os.makedirs(os.path.join(wmi_dir, "cpu_temp"))
             os.makedirs(os.path.join(wmi_dir, "gpu_temp"))
             fm_file = os.path.join(td, "fan_mode")
+            fs_file = os.path.join(td, "fan_fullspeed")
             pp_file = os.path.join(td, "profile")
             pp_choices = os.path.join(td, "choices")
             with open(os.path.join(hw, "name"), "w", encoding="utf-8") as fh:
@@ -1202,6 +1215,7 @@ class TestNewFeatures(unittest.TestCase):
                 fh.write("0\n")
             for p, val in [
                 (fm_file, "133\n"),
+                (fs_file, "0\n"),
                 (pp_file, "balanced\n"),
                 (pp_choices, "low-power balanced performance custom\n"),
                 (os.path.join(wmi_dir, "cpu_temp", "min_value"), "85\n"),
@@ -1223,6 +1237,7 @@ class TestNewFeatures(unittest.TestCase):
             self.backend.features.wmi_cpu_temp = True
             self.backend.features.wmi_gpu_temp = True
             self.backend.paths.fan_mode = fm_file
+            self.backend._fan_fullspeed_path = fs_file
             self.backend.paths.platform_profile = pp_file
             self.backend.paths.platform_profile_choices = pp_choices
             self.backend._platform_profile_paths = [pp_file]
@@ -1236,38 +1251,28 @@ class TestNewFeatures(unittest.TestCase):
             tab = PerformanceTab(self.backend)
             tab.set_advanced_mode(True)
             self.assertFalse(tab.btn_boost_max_fan.isHidden())
+            self.assertNotIn("5600", tab.btn_boost_max_fan.text())
+            self.assertNotIn("5500", tab.btn_boost_max_fan.text())
+            self.assertNotIn("fan_mode=2", tab.btn_boost_max_fan.text())
             self.assertTrue(tab.slider_manual_fan.isHidden())
             self.assertTrue(tab.fan_curve_widget.isHidden())
             self.assertFalse(tab.btn_apply_wmi_temps.isHidden())
             tab.close()
 
-            ok_m, _ = self.backend.set_manual_fan_speed(True, 100, allow_elevation=False)
+            ok_m, msg_m = self.backend.set_manual_fan_speed(True, 100, allow_elevation=False)
             self.assertTrue(ok_m)
+            self.assertIn("fan_fullspeed", msg_m)
+            with open(fs_file, encoding="utf-8") as fh:
+                self.assertEqual(fh.read().strip(), "1")
             with open(fm_file, encoding="utf-8") as fh:
-                self.assertEqual(fh.read().strip(), "2")
-
-            # Firmware marcando fan_mode=3 significa Turbo ATIVO: NÃO deve cancelar com 0->2!
-            with open(fm_file, "w", encoding="utf-8") as fh:
-                fh.write("3\n")
-            self.backend._last_vpc_boost_pulse_ts -= 5.0
-            eff = self.backend.apply_dynamic_fan_curve_tick()
-            self.assertEqual(eff, 100)
-            with open(fm_file, encoding="utf-8") as fh:
-                self.assertEqual(fh.read().strip(), "3")
-
-            # Quando o ciclo natural do EC termina (volta para 133 após >= 35s), reativa escrevendo "2"
-            with open(fm_file, "w", encoding="utf-8") as fh:
-                fh.write("133\n")
-            self.backend._last_vpc_boost_pulse_ts -= 45.0
-            eff2 = self.backend.apply_dynamic_fan_curve_tick()
-            self.assertEqual(eff2, 100)
-            with open(fm_file, encoding="utf-8") as fh:
-                self.assertEqual(fh.read().strip(), "2")
+                self.assertEqual(fh.read().strip(), "133")
 
             ok_a, _ = self.backend.apply_cooling_preset("auto", allow_elevation=False)
             self.assertTrue(ok_a)
-            with open(fm_file, encoding="utf-8") as fh:
+            with open(fs_file, encoding="utf-8") as fh:
                 self.assertEqual(fh.read().strip(), "0")
+            with open(fm_file, encoding="utf-8") as fh:
+                self.assertEqual(fh.read().strip(), "133")
 
     # 27. Ecossistema Linux (Waybar / Hyprland / D-Bus StatusChanged / Plasmoid Presets / Update Assistido)
     def test_ecosystem_waybar_dbus_plasmoid_and_assisted_updates(self):
@@ -1415,6 +1420,46 @@ class TestNewFeatures(unittest.TestCase):
             self.assertIn("SHA-256 verificado", msg_dl)
             self.assertTrue(os.path.exists(out_p))
             self.assertTrue(os.access(out_p, os.X_OK))
+
+        # Fail-closed: sha256_url não confiável, erro de rede ou arquivo sem entrada válida devem abortar
+        ok_untrusted, msg_untrusted, _ = self.backend.download_release_asset(
+            "https://github.com/Patopatetico2-lab/DucksVantage/releases/download/v9.9.0/app.AppImage",
+            "app.AppImage",
+            sha256_url="https://evil.example.com/SHA256SUMS.txt",
+        )
+        self.assertFalse(ok_untrusted)
+        self.assertIn("SHA-256", msg_untrusted)
+
+        with tempfile.TemporaryDirectory() as td, \
+             patch("core.backend.urllib.request.urlopen", side_effect=OSError("offline")):
+            ok_err, msg_err, _ = self.backend.download_release_asset(
+                "https://github.com/Patopatetico2-lab/DucksVantage/releases/download/v9.9.0/app.AppImage",
+                "app.AppImage",
+                sha256_url="https://github.com/Patopatetico2-lab/DucksVantage/releases/download/v9.9.0/SHA256SUMS.txt",
+                dest_dir=td,
+            )
+            self.assertFalse(ok_err)
+            self.assertIn("SHA-256", msg_err)
+            self.assertFalse(os.path.exists(os.path.join(td, "app.AppImage")))
+
+        def _missing_entry_urlopen(_req, timeout=10.0):
+            m = MagicMock()
+            m.read.side_effect = [f"{pkg_sha}  other-file.deb\n".encode("utf-8"), b""]
+            m.__enter__ = MagicMock(return_value=m)
+            m.__exit__ = MagicMock(return_value=False)
+            return m
+
+        with tempfile.TemporaryDirectory() as td, \
+             patch("core.backend.urllib.request.urlopen", side_effect=_missing_entry_urlopen):
+            ok_miss, msg_miss, _ = self.backend.download_release_asset(
+                "https://github.com/Patopatetico2-lab/DucksVantage/releases/download/v9.9.0/app.AppImage",
+                "app.AppImage",
+                sha256_url="https://github.com/Patopatetico2-lab/DucksVantage/releases/download/v9.9.0/SHA256SUMS.txt",
+                dest_dir=td,
+            )
+            self.assertFalse(ok_miss)
+            self.assertIn("SHA-256", msg_miss)
+            self.assertFalse(os.path.exists(os.path.join(td, "app.AppImage")))
 
     # 28. UX / Interface: Gráfico Multi-Métrica + CSV + Paleta Ctrl+K + Temas + i18n PT/EN
     def test_ux_multimetric_csv_palette_themes_and_i18n(self):

@@ -49,7 +49,7 @@ class TestDucksVantageFixes(unittest.TestCase):
         ]
         for p in self._cfg_patchers:
             p.start()
-        self.backend = HardwareBackend()
+        self.backend = HardwareBackend(skip_scan=True)
 
     def tearDown(self):
         try:
@@ -1732,6 +1732,7 @@ class TestDucksVantageFixes(unittest.TestCase):
             pp_file = os.path.join(td, "profile")
             pp_choices = os.path.join(td, "choices")
             fm_file = os.path.join(td, "fan_mode")
+            fs_file = os.path.join(td, "fan_fullspeed")
             wmi_dir = os.path.join(td, "lenovo-wmi-other-0", "attributes")
             os.makedirs(wmi_dir, exist_ok=True)
             with open(pp_file, "w", encoding="utf-8") as fh:
@@ -1740,6 +1741,8 @@ class TestDucksVantageFixes(unittest.TestCase):
                 fh.write("low-power balanced-performance performance custom\n")
             with open(fm_file, "w", encoding="utf-8") as fh:
                 fh.write("133\n")
+            with open(fs_file, "w", encoding="utf-8") as fh:
+                fh.write("0\n")
 
             for aid, cur, dval, mn, mx, inc in [
                 ("ppt_pl1_spl", "0", "45", "15", "60", "1"),
@@ -1769,6 +1772,7 @@ class TestDucksVantageFixes(unittest.TestCase):
             self.backend.paths.platform_profile_choices = pp_choices
             self.backend._platform_profile_paths = [pp_file]
             self.backend.paths.fan_mode = fm_file
+            self.backend._fan_fullspeed_path = fs_file
             self.backend._hwmon_pwm_nodes = []
             self.backend._hwmon_fan_targets = []
             self.backend.paths.lenovo_wmi_attr_dir = wmi_dir
@@ -1787,26 +1791,28 @@ class TestDucksVantageFixes(unittest.TestCase):
             with open(pp_file, "r", encoding="utf-8") as fh:
                 self.assertEqual(fh.read().strip(), "balanced-performance")
 
-            # 2. _write_fan_speed_pct(None) preserva fan_mode=133 quando já em auto e zera boost 2->0
-            ok_rst_133, _ = self.backend._write_fan_speed_pct(None, 40.0, force=True, allow_elevation=False)
-            self.assertTrue(ok_rst_133)
+            # 2. _write_fan_speed_pct(None) zera fan_fullspeed (1->0) e nunca altera fan_mode
+            with open(fs_file, "w", encoding="utf-8") as fh:
+                fh.write("1\n")
+            ok_rst_fs, _ = self.backend._write_fan_speed_pct(None, 40.0, force=True, allow_elevation=False)
+            self.assertTrue(ok_rst_fs)
+            with open(fs_file, "r", encoding="utf-8") as fh:
+                self.assertEqual(fh.read().strip(), "0")
             with open(fm_file, "r", encoding="utf-8") as fh:
                 self.assertEqual(fh.read().strip(), "133")
-            with open(fm_file, "w", encoding="utf-8") as fh:
-                fh.write("2\n")
-            ok_rst_2, _ = self.backend._write_fan_speed_pct(None, 40.0, force=True, allow_elevation=False)
-            self.assertTrue(ok_rst_2)
-            with open(fm_file, "r", encoding="utf-8") as fh:
-                self.assertEqual(fh.read().strip(), "0")
 
-            # 3. PerformanceTab._on_quick_cooling_selected("max"/"auto") mantém perfil intacto;
+            # 3. PerformanceTab._on_quick_cooling_selected("max"/"auto") escreve fan_fullspeed 1/0 e mantém perfil intacto;
             # com wmi_cpu_temp/gpu_temp=True, "cool" atualiza sliders WMI sem AttributeError
             perf_tab = PerformanceTab(self.backend)
             with patch("ui.tabs.performance_tab.QMessageBox.warning"):
                 perf_tab._on_quick_cooling_selected("max")
                 self.assertEqual(self.backend.get_active_cooling_preset(), "max")
+                with open(fs_file, "r", encoding="utf-8") as fh:
+                    self.assertEqual(fh.read().strip(), "1")
                 perf_tab._on_quick_cooling_selected("auto")
                 self.assertEqual(self.backend.get_active_cooling_preset(), "auto")
+                with open(fs_file, "r", encoding="utf-8") as fh:
+                    self.assertEqual(fh.read().strip(), "0")
 
             self.backend.features.wmi_cpu_temp = True
             self.backend.features.wmi_gpu_temp = True

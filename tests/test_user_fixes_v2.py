@@ -29,7 +29,7 @@ class TestUserFixesV2(unittest.TestCase):
         self._p_cfg_dir = patch("core.settings.CONFIG_DIR", self.tmpdir.name)
         self._p_cfg_file.start()
         self._p_cfg_dir.start()
-        self.backend = HardwareBackend()
+        self.backend = HardwareBackend(skip_scan=True)
 
     def tearDown(self):
         self.backend.close()
@@ -43,12 +43,15 @@ class TestUserFixesV2(unittest.TestCase):
             pp = os.path.join(td, "profile")
             pc = os.path.join(td, "choices")
             fm = os.path.join(td, "fan_mode")
+            fs = os.path.join(td, "fan_fullspeed")
             with open(pp, "w") as f:
                 f.write("balanced\n")
             with open(pc, "w") as f:
                 f.write("low-power balanced performance max-power custom\n")
             with open(fm, "w") as f:
                 f.write("133\n")
+            with open(fs, "w") as f:
+                f.write("0\n")
 
             self.backend.features.platform_profile = True
             self.backend.features.max_power_profile = True
@@ -57,6 +60,7 @@ class TestUserFixesV2(unittest.TestCase):
             self.backend.paths.platform_profile_choices = pc
             self.backend._platform_profile_paths = [pp]
             self.backend.paths.fan_mode = fm
+            self.backend._fan_fullspeed_path = fs
             self.backend._hwmon_pwm_nodes = []
             self.backend._hwmon_fan_targets = []
 
@@ -65,43 +69,45 @@ class TestUserFixesV2(unittest.TestCase):
             self.assertTrue(ok)
             self.assertEqual(self.backend.get_active_cooling_preset(), "auto")
 
-            # Clicar em "Forçar Turbo" ("max") NÃO altera o perfil de desempenho (continua performance!)
+            # Clicar em "Forçar Turbo" ("max") ativa 'custom' (exigido pelo firmware WMI3 Q8CN)
+            # antes de escrever fan_fullspeed=1, SEM tocar em fan_mode!
             ok_max, _ = self.backend.apply_cooling_preset("max", allow_elevation=False)
             self.assertTrue(ok_max)
             with open(pp) as f:
-                self.assertEqual(f.read().strip(), "performance")
+                self.assertEqual(f.read().strip(), "custom")
+            with open(fs) as f:
+                self.assertEqual(f.read().strip(), "1")
             with open(fm) as f:
-                self.assertEqual(f.read().strip(), "2")
+                self.assertEqual(f.read().strip(), "133")
             self.assertEqual(self.backend.get_active_cooling_preset(), "max")
 
-            # Simula EC confirmando fan_mode=3: _pulse_vpc_fan_boost NÃO pode cancelar com 0->2
-            with open(fm, "w") as f:
-                f.write("3\n")
-            self.assertTrue(self.backend._pulse_vpc_fan_boost(allow_elevation=False))
-            with open(fm) as f:
-                self.assertEqual(f.read().strip(), "3")
-
-            # Clicar em "Automático" devolve fan_mode="0" SEM mudar performance para balanced!
+            # Clicar em "Automático" devolve fan_fullspeed="0" e restaura 'performance' (não 'balanced')!
             ok_auto, _ = self.backend.apply_cooling_preset("auto", allow_elevation=False)
             self.assertTrue(ok_auto)
             with open(pp) as f:
                 self.assertEqual(f.read().strip(), "performance")
-            with open(fm) as f:
+            with open(fs) as f:
                 self.assertEqual(f.read().strip(), "0")
+            with open(fm) as f:
+                self.assertEqual(f.read().strip(), "133")
             self.assertEqual(self.backend.get_active_cooling_preset(), "auto")
 
             # Configurar ventilação por perfil: Max-Power -> Turbo Máximo; Desempenho -> Automático
             ok_pf, _ = self.backend.set_profile_fan_mode("max-power", "max", apply_if_active=True, allow_elevation=False)
             self.assertTrue(ok_pf)
             self.backend.set_platform_profile("max-power", allow_elevation=False)
+            with open(fs) as f:
+                self.assertEqual(f.read().strip(), "1")
             with open(fm) as f:
-                self.assertEqual(f.read().strip(), "2")
+                self.assertEqual(f.read().strip(), "133")
             self.assertEqual(self.backend.get_active_cooling_preset(), "max")
 
-            # Voltando para performance -> volta automaticamente para Automático (fan_mode=0)
+            # Voltando para performance -> volta automaticamente para Automático (fan_fullspeed=0)
             self.backend.set_platform_profile("performance", allow_elevation=False)
-            with open(fm) as f:
+            with open(fs) as f:
                 self.assertEqual(f.read().strip(), "0")
+            with open(fm) as f:
+                self.assertEqual(f.read().strip(), "133")
             self.assertEqual(self.backend.get_active_cooling_preset(), "auto")
 
     # 2. Modo Viagem restaura e acorda a GPU NVIDIA ao desativar
@@ -175,22 +181,30 @@ class TestUserFixesV2(unittest.TestCase):
         self.backend.set_refresh_rate_battery_target(-1)
         self.assertIsNone(self.backend.get_target_refresh_rate_for_power(False, info=fake_mutter))
 
-    # 4. Sincronização externa de fan_mode (terminal -> app)
+    # 4. Sincronização externa de fan_fullspeed (terminal -> app)
     def test_external_fan_mode_sync_in_fast_poll(self):
         with tempfile.TemporaryDirectory() as td:
-            fm = os.path.join(td, "fan_mode")
-            with open(fm, "w") as f:
-                f.write("133\n")
-            self.backend.paths.fan_mode = fm
-            self.backend._last_ec_fan_mode = 133
+            fs = os.path.join(td, "fan_fullspeed")
+            with open(fs, "w") as f:
+                f.write("0\n")
+            self.backend._fan_fullspeed_path = fs
+            self.backend._last_fan_fullspeed = 0
 
-            with open(fm, "w") as f:
-                f.write("3\n")
+            with open(fs, "w") as f:
+                f.write("1\n")
             evs = self.backend.fast_poll_changes()
             f_ev = next((e for e in evs if e.get("type") == "fan_mode_changed"), None)
             self.assertIsNotNone(f_ev)
             self.assertEqual(f_ev["preset"], "max")
             self.assertEqual(self.backend.get_active_cooling_preset(), "max")
+
+            with open(fs, "w") as f:
+                f.write("0\n")
+            evs2 = self.backend.fast_poll_changes()
+            f_ev2 = next((e for e in evs2 if e.get("type") == "fan_mode_changed"), None)
+            self.assertIsNotNone(f_ev2)
+            self.assertEqual(f_ev2["preset"], "auto")
+            self.assertEqual(self.backend.get_active_cooling_preset(), "auto")
 
     # 5. Bandeja do Sistema no GNOME (menu top-level, pausa durante menu aberto, slots de toggle confiáveis)
     def test_gnome_system_tray_menu_interaction_and_tooltip_throttle(self):

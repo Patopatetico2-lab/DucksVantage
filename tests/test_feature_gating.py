@@ -30,10 +30,7 @@ from core.models import (
 
 def _make_blank_backend(features: HardwareFeatures, paths: HardwarePaths = None) -> HardwareBackend:
     """Cria um HardwareBackend isolado com um perfil customizado de HardwareFeatures."""
-    with patch.object(HardwareBackend, "scan_hardware", return_value=None), \
-         patch.object(HardwareBackend, "record_battery_snapshot", return_value=[]), \
-         patch.object(HardwareBackend, "_init_evdev_listeners", return_value=None):
-        backend = HardwareBackend()
+    backend = HardwareBackend(skip_scan=True)
     backend.features = features
     backend.paths = paths or HardwarePaths()
     backend._cached_gpu_mux_info = None

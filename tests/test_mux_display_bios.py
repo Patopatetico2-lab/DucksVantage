@@ -42,7 +42,7 @@ class TestMuxDisplayBios(unittest.TestCase):
         ]
         for p in self._cfg_patchers:
             p.start()
-        self.backend = HardwareBackend()
+        self.backend = HardwareBackend(skip_scan=True)
 
     def tearDown(self):
         try:
