@@ -138,6 +138,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "custom_pl1_w": 45,
     "custom_pl2_w": 70,
     "cooling_preset": "auto",
+    "pre_turbo_platform_profile": None,
     "profile_fan_modes": DEFAULT_PROFILE_FAN_MODES,
     "manual_fan_enabled": False,
     "manual_fan_speed_pct": 100,

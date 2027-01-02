@@ -14,6 +14,7 @@ além dos 6 Recursos Exclusivos de Elite:
 import os
 import re
 import glob
+import logging
 import struct
 import time
 import platform
@@ -54,6 +55,8 @@ from core.mixins.cpu_thermal import (
 )
 from core.mixins.telemetry_battery import HAS_PYNVML, pynvml
 from core.mixins.extras import APP_VERSION, GITHUB_REPO
+
+logger = logging.getLogger("ducksvantage.backend")
 
 
 # =============================================================================
@@ -165,7 +168,7 @@ class HardwareBackend(
     PROFILE_MAP = ACPI_PROFILE_MAP
     PROFILE_DETAILS = ACPI_PROFILE_DETAILS
 
-    def __init__(self):
+    def __init__(self, skip_scan: bool = False):
         self.paths = HardwarePaths()
         self.features = HardwareFeatures()
         self.system_info = SystemInfo()
@@ -242,7 +245,9 @@ class HardwareBackend(
         self._fan2_candidates: List[str] = []
         self._fan_fullspeed_path: Optional[str] = None
         self._fan_override_applied_by_app: bool = False
-        self._last_vpc_boost_pulse_ts: float = 0.0
+        self._last_fan_fullspeed: int = -1
+        self._fan_fullspeed_is_slow: bool = False
+        self._slow_sysfs_cache: Dict[str, Tuple[str, int]] = {}
         self._last_ec_fan_mode: int = -1
         self._pending_ac_refresh_target: Optional[Tuple[int, float, str]] = None
         self._boot_rapl_limits_uw: Optional[Tuple[int, int]] = None
@@ -286,36 +291,68 @@ class HardwareBackend(
         self._platform_profile_paths: List[str] = []
         self._last_profile_by_path: Dict[str, str] = {}
 
-        self.scan_hardware()
-        self._check_undervolt_crash_recovery()
+        if skip_scan:
+            self._last_raw_profile = "balanced"
+            self._max_power_active = False
+            self._last_profile = "balanced"
+            self._last_ac_online = 1
+            self._last_conservation = False
+            self._last_fn_lock = False
+            self._last_kbd_bright = 0
+            self._last_fan_fullspeed = -1
+            self._last_ec_fan_mode = -1
+        else:
+            self.scan_hardware()
+            self._check_undervolt_crash_recovery()
 
-        # Inicializar valores de referência para o polling de 200ms
-        initial_raw = self._read_raw_platform_profile()
-        self._last_raw_profile = initial_raw
-        self._max_power_active = (initial_raw == "max-power")
-        self._last_profile = initial_raw
-        self._last_ac_online = self._get_ac_online()
-        self._last_conservation = self.get_conservation_mode()
-        self._last_fn_lock = self.get_fn_lock()
-        self._last_kbd_bright = self.get_kbd_backlight()
-        self._last_ec_fan_mode = (
-            self._read_file_int(self.paths.fan_mode, default=-1)
-            if self.paths.fan_mode and os.path.exists(self.paths.fan_mode)
-            else -1
-        )
+            # Inicializar valores de referência para o polling de 200ms
+            initial_raw = self._read_raw_platform_profile()
+            self._last_raw_profile = initial_raw
+            self._max_power_active = (initial_raw == "max-power")
+            self._last_profile = initial_raw
+            self._last_ac_online = self._get_ac_online()
+            self._last_conservation = self.get_conservation_mode()
+            self._last_fn_lock = self.get_fn_lock()
+            self._last_kbd_bright = self.get_kbd_backlight()
+            self._last_fan_fullspeed = self._read_fan_fullspeed_state(allow_slow_read=True)
+            self._last_ec_fan_mode = (
+                self._read_file_int(self.paths.fan_mode, default=-1)
+                if self.paths.fan_mode and os.path.exists(self.paths.fan_mode)
+                else -1
+            )
 
-        # Registrar snapshot de saúde da bateria no histórico
-        self.record_battery_snapshot()
-        self._init_evdev_listeners()
+            # Registrar snapshot de saúde da bateria no histórico
+            self.record_battery_snapshot()
+            self._init_evdev_listeners()
 
     def _read_file_text(self, path: Optional[str]) -> Optional[str]:
-        """Lê o conteúdo em texto de um arquivo do /sys/ ou /proc/."""
+        """Lê um arquivo do /sys/ ou /proc/, aplicando cache automático para nós EC lentos (>= 100 ms)."""
         if not path or not os.path.exists(path):
             return None
+        cache = getattr(self, "_slow_sysfs_cache", None)
+        if cache is not None and path in cache:
+            entry = cache[path]
+            if isinstance(entry, tuple):
+                cached_val, cached_epoch = entry
+            else:
+                cached_val, cached_epoch = str(entry), 0
+            last_w = PermissionsManager._last_written.get(path)
+            if last_w is not None and last_w[0] > cached_epoch:
+                cache[path] = (last_w[1], last_w[0])
+                return last_w[1]
+            return cached_val
         try:
+            t0 = time.monotonic()
             with open(path, "r", encoding="utf-8", errors="ignore") as f:
-                return f.read().strip()
-        except Exception:
+                val = f.read().strip()
+            if (time.monotonic() - t0) >= 0.1 and path.startswith("/sys/"):
+                if cache is None:
+                    cache = {}
+                    self._slow_sysfs_cache = cache
+                cache[path] = (val, PermissionsManager._write_epoch)
+            return val
+        except Exception as e:
+            logger.debug("Falha ao ler %s: %s", path, e)
             return None
 
     def _read_file_int(self, path: Optional[str], default: int = 0) -> int:
@@ -347,8 +384,8 @@ class HardwareBackend(
             if bool(getattr(self, "_fan_override_applied_by_app", False)):
                 self._write_fan_speed_pct(None, 40.0, force=True, allow_elevation=False)
                 self._fan_override_applied_by_app = False
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("Falha ao restaurar ventoinha no close(): %s", e)
 
         for fd in list(self._input_fds):
             try:
@@ -383,8 +420,8 @@ class HardwareBackend(
     def __del__(self):
         try:
             self.close()
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("Falha ao restaurar ventoinha no close(): %s", e)
 
     # =========================================================================
     # Varredura Universal e Feature Discovery (Zero Hardcoding)
@@ -457,6 +494,7 @@ class HardwareBackend(
                 break
 
         extra_acpi_dirs = [d for d in (self.paths.ideapad_dir, "/sys/devices/platform/PNP0C09:00", "/sys/devices/platform/thinkpad_acpi") if d and os.path.isdir(d)]
+        extra_acpi_dirs.extend(sorted(glob.glob("/sys/bus/platform/drivers/legion/*")))
         extra_acpi_dirs.extend(sorted(glob.glob("/sys/bus/platform/drivers/legion_laptop/*")))
 
         for idir in extra_acpi_dirs:
@@ -487,6 +525,12 @@ class HardwareBackend(
                 tp = os.path.join(idir, "touchpad")
                 if os.path.exists(tp):
                     self.paths.touchpad = tp
+
+            if not self.paths.camera_power:
+                cam = os.path.join(idir, "camera_power")
+                if os.path.exists(cam):
+                    self.paths.camera_power = cam
+                    self.features.camera_power = True
 
             if not self.paths.fan_mode:
                 fan_m = os.path.join(idir, "fan_mode")
@@ -582,7 +626,6 @@ class HardwareBackend(
             or self._hwmon_pwm_nodes
             or self._hwmon_fan_targets
             or self._fan_fullspeed_path
-            or self.paths.fan_mode
         )
 
         # 6. Bateria e Fonte AC (/sys/class/power_supply/BAT*) — suporta múltiplas baterias e ThinkPad thresholds
@@ -1009,7 +1052,8 @@ class HardwareBackend(
             try:
                 pynvml.nvmlInit()
                 self._nvml_initialized = True
-            except Exception:
+            except Exception as e:
+                logger.debug("Falha ao inicializar NVML: %s", e)
                 self._nvml_initialized = False
 
     @staticmethod
@@ -1453,10 +1497,108 @@ class HardwareBackend(
             return True
         return False
 
+    def _get_custom_capable_profile_path(self) -> Optional[str]:
+        """Retorna o nó class/platform-profile (aceita 'custom' no Linux 6.14+/7.x) ou fallback ACPI."""
+        monitored = list(getattr(self, "_platform_profile_paths", []) or [])
+        return next(
+            (p for p in monitored if "/class/platform-profile/" in p and os.path.exists(p)),
+            self.paths.platform_profile,
+        )
+
+    def _ensure_custom_profile_for_fan_fullspeed(self, allow_elevation: bool = True) -> Tuple[bool, Optional[str]]:
+        """
+        Em modelos Lenovo WMI3 (ex.: LOQ 15IAX9E Q8CN), `fan_fullspeed=1` só dispara a ventoinha
+        em velocidade máxima contínua quando `platform_profile` está em 'custom' (powermode=255).
+        Usa `/sys/class/platform-profile/platform-profile-*/profile` porque o nó legado
+        `/sys/firmware/acpi/platform_profile` rejeita 'custom' com EINVAL no Linux 6.14+/7.x.
+        """
+        pp_path = self._get_custom_capable_profile_path()
+        if not getattr(self, "_fan_fullspeed_path", None) or not pp_path or not os.path.exists(pp_path):
+            return False, None
+        choices = [c.lower().strip() for c in self.get_platform_profile_choices()]
+        if "custom" not in choices:
+            return False, None
+        if self._read_raw_platform_profile() == "custom":
+            return False, None
+
+        prev_profile = self.get_platform_profile()
+        ok, _ = PermissionsManager.write_sysfs_value(pp_path, "custom", allow_elevation=allow_elevation)
+        if not ok:
+            return False, None
+
+        if prev_profile != "custom" and not self.settings.get("pre_turbo_platform_profile"):
+            self.settings.set("pre_turbo_platform_profile", prev_profile)
+        self._max_power_active = False
+        self._promoted_max_power_from_low = False
+        self._last_raw_profile = "custom"
+        self._last_profile = "custom"
+        self._sync_platform_profile_cache("custom")
+        time.sleep(0.1)
+        return True, prev_profile
+
+    def _restore_profile_after_fan_fullspeed(self, allow_elevation: bool = True) -> Optional[str]:
+        """Restaura o `platform_profile` salvo antes da ativação automática de 'custom' pelo fan_fullspeed."""
+        prev = self.settings.get("pre_turbo_platform_profile")
+        if not prev:
+            return None
+        self.settings.set("pre_turbo_platform_profile", None)
+
+        prev_norm = self.normalize_profile(prev)
+        pp_path = self._get_custom_capable_profile_path()
+        if prev_norm == "custom" or not pp_path or not os.path.exists(pp_path):
+            return None
+        if self._read_raw_platform_profile() != "custom":
+            return None
+
+        choices = self.get_platform_profile_choices()
+        kernel_target = prev_norm
+        if kernel_target not in choices:
+            alias_candidates = {
+                "low-power": ("low-power", "quiet", "low_power", "power-saver"),
+                "balanced": ("balanced", "balanced_performance", "balanced-performance"),
+                "performance": ("performance",),
+                "max-power": ("max-power", "max_power", "maxpower", "extreme"),
+            }
+            matched = next((c for c in alias_candidates.get(kernel_target, ()) if c in choices), None)
+            if not matched:
+                return None
+            kernel_target = matched
+
+        ok, _ = PermissionsManager.write_sysfs_value(pp_path, kernel_target, allow_elevation=allow_elevation)
+        if not ok:
+            return None
+
+        raw_after = self._read_raw_platform_profile()
+        self._max_power_active = (prev_norm == "max-power")
+        self._promoted_max_power_from_low = False
+        self._last_raw_profile = raw_after
+        self._last_profile = prev_norm
+        self._sync_platform_profile_cache(raw_after)
+        self._sync_cpu_epp_for_profile(prev_norm)
+        if prev_norm in ("low-power", "balanced", "performance"):
+            self._sync_power_profiles_daemon(prev_norm)
+        return prev_norm
+
+    def _read_fan_fullspeed_state(self, allow_slow_read: bool = False) -> int:
+        """Lê fan_fullspeed com cache automático quando o driver EC/WMI bloqueia (>= 50 ms)."""
+        fs_path = getattr(self, "_fan_fullspeed_path", None)
+        if not fs_path or not os.path.exists(fs_path):
+            return -1
+        if not allow_slow_read and getattr(self, "_fan_fullspeed_is_slow", False):
+            return int(getattr(self, "_last_fan_fullspeed", -1))
+        t0 = time.monotonic()
+        val = self._read_file_int(fs_path, default=-1)
+        if (time.monotonic() - t0) >= 0.05:
+            self._fan_fullspeed_is_slow = True
+        if val >= 0:
+            self._last_fan_fullspeed = val
+        return val
+
     def _apply_max_power_fan_boost(self, enable: bool, allow_elevation: bool = False) -> None:
         """
         Quando o perfil 'max-power' é ativado (e não há curva/velocidade manual ativa), aciona o modo de
-        rotação máxima nos nós reais de hardware suportados (fan_fullspeed, hwmon pwm*, fan*_target e VPC fan_mode).
+        rotação máxima nos nós reais de hardware suportados (fan_fullspeed do driver legion/legion_laptop,
+        hwmon pwm* e fan*_target). Nunca usa ideapad_acpi/fan_mode=2 (limpeza de poeira).
         """
         if bool(self.settings.get("manual_fan_enabled", False)) or bool(self.settings.get("custom_fan_curve_enabled", False)):
             return
@@ -1466,6 +1608,8 @@ class HardwareBackend(
             target = "1" if enable else "0"
             if allow_elevation or os.access(self._fan_fullspeed_path, os.W_OK):
                 ok_fs, _ = PermissionsManager.write_sysfs_value(self._fan_fullspeed_path, target, allow_elevation=allow_elevation)
+                if ok_fs:
+                    self._last_fan_fullspeed = int(target)
                 wrote_any = wrote_any or ok_fs
 
         pwm_nodes = list(self._hwmon_pwm_nodes)
@@ -1498,19 +1642,6 @@ class HardwareBackend(
                 elif os.path.exists(tgt_p) and (allow_elevation or os.access(tgt_p, os.W_OK)):
                     ok_tg, _ = PermissionsManager.write_sysfs_value(tgt_p, "0", allow_elevation=allow_elevation)
                     wrote_any = wrote_any or ok_tg
-
-        if self.paths.fan_mode and os.path.exists(self.paths.fan_mode):
-            if enable:
-                if allow_elevation or os.access(self.paths.fan_mode, os.W_OK):
-                    ok_fm, _ = PermissionsManager.write_sysfs_value(self.paths.fan_mode, "2", allow_elevation=allow_elevation)
-                    if ok_fm:
-                        self._last_vpc_boost_pulse_ts = time.time()
-                    wrote_any = wrote_any or ok_fm
-            else:
-                cur_fm = self._read_file_int(self.paths.fan_mode, default=-1)
-                if cur_fm not in (0, 133) and (allow_elevation or os.access(self.paths.fan_mode, os.W_OK)):
-                    ok_fm, _ = PermissionsManager.write_sysfs_value(self.paths.fan_mode, "0", allow_elevation=allow_elevation)
-                    wrote_any = wrote_any or ok_fm
 
         if wrote_any:
             self._fan_override_applied_by_app = bool(enable)
@@ -1609,8 +1740,8 @@ class HardwareBackend(
                     return True
                 except Exception:
                     continue
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("Falha ao restaurar ventoinha no close(): %s", e)
 
         # 2. Fallback leve via powerprofilesctl
         if shutil.which("powerprofilesctl"):
@@ -1697,26 +1828,22 @@ class HardwareBackend(
             # Vence a corrida caso power-profiles-daemon derrube EPP para balance_performance
             self._sync_cpu_epp_for_profile("max-power")
 
-        # 1b. Detectar alterações externas no EC fan_mode (ex.: terminal / BIOS)
-        if self.paths.fan_mode and os.path.exists(self.paths.fan_mode):
-            cur_fm = self._read_file_int(self.paths.fan_mode, default=-1)
-            if cur_fm >= 0 and cur_fm != self._last_ec_fan_mode:
-                prev_fm = self._last_ec_fan_mode
-                self._last_ec_fan_mode = cur_fm
-                if cur_fm == 3:
+        # 1b. Detectar alterações externas no fan_fullspeed (driver legion / legion_laptop)
+        if self._fan_fullspeed_path and os.path.exists(self._fan_fullspeed_path):
+            prev_fs = self._last_fan_fullspeed
+            cur_fs = self._read_fan_fullspeed_state()
+            if cur_fs >= 0 and cur_fs != prev_fs:
+                self._last_fan_fullspeed = cur_fs
+                if cur_fs == 1:
                     self.settings.set("cooling_preset", "max")
-                    events.append({"type": "fan_mode_changed", "preset": "max", "raw": cur_fm})
-                elif prev_fm == 3 and cur_fm in (0, 133):
-                    # Se mudou externamente para auto logo após ativar (< 35s), respeita cancelamento externo
-                    now_fm = time.time()
-                    last_pulse = float(getattr(self, "_last_vpc_boost_pulse_ts", 0.0) or 0.0)
-                    if not bool(self.settings.get("manual_fan_enabled", False)) or (now_fm - last_pulse) < 35.0:
-                        self.settings.update_many({
-                            "manual_fan_enabled": False,
-                            "cooling_preset": "auto",
-                        })
-                        self._fan_override_applied_by_app = False
-                        events.append({"type": "fan_mode_changed", "preset": "auto", "raw": cur_fm})
+                    events.append({"type": "fan_mode_changed", "preset": "max", "raw": cur_fs})
+                elif prev_fs == 1 and cur_fs == 0:
+                    self.settings.update_many({
+                        "manual_fan_enabled": False,
+                        "cooling_preset": "auto",
+                    })
+                    self._fan_override_applied_by_app = False
+                    events.append({"type": "fan_mode_changed", "preset": "auto", "raw": cur_fs})
 
         # 2. Verificar Conexão/Desconexão do Carregador AC
         current_ac = self._get_ac_online()
@@ -1899,6 +2026,10 @@ class HardwareBackend(
             self._last_raw_profile = raw_after
             self._last_profile = norm_profile
             self._sync_platform_profile_cache(raw_after)
+
+            # Troca explícita de perfil cancela restauração pendente do Turbo Máximo (custom -> perfil anterior)
+            if norm_profile != "custom" and self.settings.get("pre_turbo_platform_profile"):
+                self.settings.set("pre_turbo_platform_profile", None)
 
             # Aplica o modo de ventilação configurado para este perfil (padrão 'auto' em todos)
             if not preserve_fan_override and norm_profile != "custom":

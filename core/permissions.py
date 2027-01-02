@@ -9,7 +9,7 @@ import glob
 import shlex
 import shutil
 import subprocess
-from typing import Tuple, List
+from typing import Dict, List, Tuple
 
 UDEV_RULE_PATH = "/etc/udev/rules.d/99-ducksvantage.rules"
 LEGACY_UDEV_RULE_PATH = "/etc/udev/rules.d/99-lenovo-loq-control.rules"
@@ -30,7 +30,10 @@ ACTION=="add|change", SUBSYSTEM=="platform", RUN+="/bin/sh -c 'chmod 0666 /sys/f
 ACTION=="add|change", SUBSYSTEM=="platform-profile", RUN+="/bin/sh -c 'chmod 0666 /sys/firmware/acpi/platform_profile /sys/class/platform-profile/*/profile 2>/dev/null || true'"
 
 # 2. Driver Universal Lenovo Ideapad ACPI (VPC*)
-ACTION=="add|change", SUBSYSTEM=="platform", KERNEL=="VPC*", RUN+="/bin/sh -c 'chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/conservation_mode /sys/bus/platform/drivers/ideapad_acpi/VPC*/rapid_charge /sys/bus/platform/drivers/ideapad_acpi/VPC*/fn_lock /sys/bus/platform/drivers/ideapad_acpi/VPC*/usb_charging /sys/bus/platform/drivers/ideapad_acpi/VPC*/touchpad /sys/bus/platform/drivers/ideapad_acpi/VPC*/fan_mode /sys/bus/platform/drivers/ideapad_acpi/VPC*/lcd_overdrive /sys/bus/platform/drivers/ideapad_acpi/VPC*/gpu_mode 2>/dev/null || true'"
+ACTION=="add|change", SUBSYSTEM=="platform", KERNEL=="VPC*", RUN+="/bin/sh -c 'chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/conservation_mode /sys/bus/platform/drivers/ideapad_acpi/VPC*/rapid_charge /sys/bus/platform/drivers/ideapad_acpi/VPC*/fn_lock /sys/bus/platform/drivers/ideapad_acpi/VPC*/usb_charging /sys/bus/platform/drivers/ideapad_acpi/VPC*/camera_power /sys/bus/platform/drivers/ideapad_acpi/VPC*/touchpad /sys/bus/platform/drivers/ideapad_acpi/VPC*/fan_mode /sys/bus/platform/drivers/ideapad_acpi/VPC*/lcd_overdrive /sys/bus/platform/drivers/ideapad_acpi/VPC*/gpu_mode 2>/dev/null || true'"
+
+# 2b. Driver LenovoLegionLinux (legion / legion_laptop) — Velocidade Máxima Real (fan_fullspeed)
+ACTION=="add|change", SUBSYSTEM=="platform", RUN+="/bin/sh -c 'chmod 0666 /sys/bus/platform/drivers/legion/*/fan_fullspeed /sys/bus/platform/drivers/legion/*/full_fan_speed /sys/bus/platform/drivers/legion_laptop/*/fan_fullspeed /sys/bus/platform/drivers/legion_laptop/*/full_fan_speed 2>/dev/null || true'"
 
 # 3. Modos de Carregamento da Bateria (Rapid Charge / Long Life / ThinkPad Thresholds)
 ACTION=="add|change", SUBSYSTEM=="power_supply", RUN+="/bin/sh -c 'chmod 0666 /sys/class/power_supply/BAT*/charge_types /sys/class/power_supply/BAT*/charge_control_start_threshold /sys/class/power_supply/BAT*/charge_control_end_threshold 2>/dev/null || true'"
@@ -70,6 +73,16 @@ ACTION=="add|change", SUBSYSTEM=="backlight", RUN+="/bin/sh -c 'chmod 0666 /sys/
 
 class PermissionsManager:
     """Gerencia checagem de permissões e instalação de regras udev do Ducksvantage."""
+
+    _write_epoch: int = 0
+    _last_written: Dict[str, Tuple[int, str]] = {}
+
+    @classmethod
+    def _record_write(cls, path: str, value: str) -> None:
+        if not path:
+            return
+        cls._write_epoch += 1
+        cls._last_written[path] = (cls._write_epoch, str(value).strip())
 
     @staticmethod
     def check_system_permissions(paths: List[str]) -> Tuple[bool, List[str]]:
@@ -136,10 +149,12 @@ class PermissionsManager:
             "chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/rapid_charge 2>/dev/null || true",
             "chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/fn_lock 2>/dev/null || true",
             "chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/usb_charging 2>/dev/null || true",
+            "chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/camera_power 2>/dev/null || true",
             "chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/touchpad 2>/dev/null || true",
             "chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/fan_mode 2>/dev/null || true",
             "chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/lcd_overdrive 2>/dev/null || true",
             "chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/gpu_mode 2>/dev/null || true",
+            "chmod 0666 /sys/bus/platform/drivers/legion/*/fan_fullspeed /sys/bus/platform/drivers/legion/*/full_fan_speed /sys/bus/platform/drivers/legion_laptop/*/fan_fullspeed /sys/bus/platform/drivers/legion_laptop/*/full_fan_speed 2>/dev/null || true",
             "chmod 0666 /sys/class/power_supply/BAT*/charge_types /sys/class/power_supply/BAT*/charge_control_start_threshold /sys/class/power_supply/BAT*/charge_control_end_threshold 2>/dev/null || true",
             "chmod 0666 /sys/class/leds/*kbd_backlight*/brightness 2>/dev/null || true",
             "chmod 0666 /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null || true",
@@ -205,6 +220,7 @@ class PermissionsManager:
         try:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(clean_val)
+            PermissionsManager._record_write(path, clean_val)
             return True, "Aplicado com sucesso."
         except PermissionError:
             pass
@@ -223,6 +239,7 @@ class PermissionsManager:
                 cmd = f"printf '%s' {q_val} > {q_path} && chmod 0666 {q_path}"
                 res = subprocess.run(["pkexec", "sh", "-c", cmd], capture_output=True, text=True, timeout=60)
                 if res.returncode == 0:
+                    PermissionsManager._record_write(path, clean_val)
                     return True, "Aplicado via elevação Polkit (permissão liberada para a sessão)."
                 return False, f"Elevação cancelada ou recusada: {res.stderr.strip()}"
             except Exception as e:
@@ -252,6 +269,8 @@ class PermissionsManager:
                 return False, f"Erro de escrita em {path}: {e}"
 
         if not need_pkexec:
+            for path, val in valid_pairs:
+                PermissionsManager._record_write(path, val)
             return True, "Limites aplicados diretamente no kernel."
 
         if not allow_elevation:
@@ -267,6 +286,8 @@ class PermissionsManager:
                 ]
                 res = subprocess.run(["pkexec", "sh", "-c", " && ".join(cmds)], capture_output=True, text=True, timeout=60)
                 if res.returncode == 0:
+                    for path, val in valid_pairs:
+                        PermissionsManager._record_write(path, val)
                     return True, "Limites aplicados via Polkit e liberados para a sessão."
                 return False, f"Elevação recusada: {res.stderr.strip()}"
             except Exception as e:
@@ -285,6 +306,8 @@ class PermissionsManager:
             for gf in gov_files:
                 with open(gf, "w", encoding="utf-8") as f:
                     f.write(clean_gov)
+            for gf in gov_files:
+                PermissionsManager._record_write(gf, clean_gov)
             return True, f"Governor '{clean_gov}' aplicado em {len(gov_files)} threads."
         except PermissionError:
             pass
@@ -303,6 +326,8 @@ class PermissionsManager:
                 )
                 res = subprocess.run(["pkexec", "sh", "-c", cmd], capture_output=True, text=True, timeout=60)
                 if res.returncode == 0:
+                    for gf in gov_files:
+                        PermissionsManager._record_write(gf, clean_gov)
                     return True, f"Governor '{clean_gov}' aplicado em todos os núcleos."
                 return False, f"Elevação cancelada: {res.stderr.strip()}"
             except Exception as e:

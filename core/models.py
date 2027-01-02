@@ -141,6 +141,7 @@ class HardwareFeatures:
     rapid_charge: bool = False
     fn_lock: bool = False
     usb_charging: bool = False
+    camera_power: bool = False
     kbd_backlight: bool = False
     kbd_max_brightness: int = 2
     turbo_boost: bool = False
@@ -184,6 +185,7 @@ class HardwarePaths:
     charge_types: Optional[str] = None
     fn_lock: Optional[str] = None
     usb_charging: Optional[str] = None
+    camera_power: Optional[str] = None
     touchpad: Optional[str] = None
     fan_mode: Optional[str] = None
     kbd_backlight: Optional[str] = None

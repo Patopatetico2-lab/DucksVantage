@@ -20,6 +20,14 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import psutil
 
+from core.i18n import tr
+from core.mixins.storage_cleaner import (
+    StorageCleanerMixin,
+    _clear_directory_contents,
+    _fast_dir_size,
+    _force_remove_tree,
+    _format_bytes,
+)
 from core.permissions import PermissionsManager
 
 STEAM_NVIDIA_LAUNCH_CMD = (
@@ -28,7 +36,7 @@ STEAM_NVIDIA_LAUNCH_CMD = (
 )
 
 
-class DiagnosticsHealthMixin:
+class DiagnosticsHealthMixin(StorageCleanerMixin):
     """Motor de diagnóstico amigável e correção em 1 clique para Sistema e Jogos."""
 
     # -------------------------------------------------------------------------
@@ -279,9 +287,39 @@ class DiagnosticsHealthMixin:
                     "desc": "Um processo encerrou por falha de memória (segfault/coredump) recentemente. Se ocorrer com Proton/Steam, teste trocar a versão do Proton ou verificar integridade dos arquivos.",
                     "fix_id": "",
                 })
+            if "i/o error" in low or "blk_update_request" in low or "nvme" in low and "timeout" in low:
+                findings.append({
+                    "tag": "disk_io",
+                    "severity": "error",
+                    "title": "Erro de Leitura/Escrita no Disco (I/O)",
+                    "desc": "O kernel registrou erros de I/O no armazenamento recentemente. Faça backup dos dados importantes e verifique a saúde do SSD.",
+                    "fix_id": "",
+                })
         except Exception:
             pass
         return findings
+
+    def _query_failed_systemd_units(self) -> List[str]:
+        """Retorna lista de unidades systemd com falha, se houver."""
+        if not shutil.which("systemctl"):
+            return []
+        try:
+            res = subprocess.run(
+                ["systemctl", "--failed", "--no-legend", "--plain"],
+                capture_output=True, text=True, timeout=2.0,
+            )
+            if res.returncode != 0:
+                return []
+            units: List[str] = []
+            for line in (res.stdout or "").splitlines():
+                parts = line.strip().split()
+                if parts:
+                    u = parts[0].lstrip("●* ")
+                    if u:
+                        units.append(u)
+            return units[:12]
+        except Exception:
+            return []
 
     @staticmethod
     def _build_check_item(
@@ -295,12 +333,12 @@ class DiagnosticsHealthMixin:
     ) -> Dict[str, str]:
         return {
             "id": check_id,
-            "title": title,
+            "title": tr(title),
             "status": status,
-            "summary": summary,
-            "detail": detail,
+            "summary": tr(summary),
+            "detail": tr(detail) if detail else "",
             "fix_id": fix_id,
-            "fix_label": fix_label,
+            "fix_label": tr(fix_label) if fix_label else "",
         }
 
     # -------------------------------------------------------------------------
@@ -595,6 +633,242 @@ class DiagnosticsHealthMixin:
                 ram_detail,
             ))
 
+        # 8) Armazenamento & Espaço em Disco (/ e /home)
+        try:
+            checked_devs = set()
+            worst_pct = 0.0
+            worst_free_gb = 9999.0
+            disk_parts: List[str] = []
+            for mp in ("/", os.path.expanduser("~")):
+                if not os.path.exists(mp):
+                    continue
+                st = os.stat(mp)
+                if st.st_dev in checked_devs:
+                    continue
+                checked_devs.add(st.st_dev)
+                du = shutil.disk_usage(mp)
+                pct = (du.used / float(du.total) * 100.0) if du.total > 0 else 0.0
+                free_gb = du.free / (1024 ** 3)
+                lbl_mp = "/" if mp == "/" else "/home"
+                disk_parts.append(f"{lbl_mp}: {pct:.0f}% ({free_gb:.1f} GB livres)")
+                if pct > worst_pct:
+                    worst_pct = pct
+                if free_gb < worst_free_gb:
+                    worst_free_gb = free_gb
+            disk_detail = " • ".join(disk_parts)
+            if worst_pct >= 92.0 or worst_free_gb < 5.0:
+                checks.append(self._build_check_item(
+                    "disk_space",
+                    "Armazenamento & Espaço em Disco",
+                    "error",
+                    "Disco quase cheio! Pouco espaço livre causa lentidão, falha em atualizações e crash de aplicativos.",
+                    disk_detail,
+                    fix_id="open_storage_cleaner",
+                    fix_label="Liberar Espaço",
+                ))
+            elif worst_pct >= 80.0 or worst_free_gb < 15.0:
+                checks.append(self._build_check_item(
+                    "disk_space",
+                    "Armazenamento & Espaço em Disco",
+                    "warn",
+                    "Espaço em disco ficando apertado. Use a aba Limpeza & Armazenamento para ver o que está enchendo o SSD.",
+                    disk_detail,
+                    fix_id="open_storage_cleaner",
+                    fix_label="Ver o que Enche",
+                ))
+            else:
+                checks.append(self._build_check_item(
+                    "disk_space",
+                    "Armazenamento & Espaço em Disco",
+                    "ok",
+                    "Espaço livre em disco em nível confortável.",
+                    disk_detail,
+                ))
+        except Exception:
+            pass
+
+        # 9) Saúde do SSD NVMe (SMART)
+        if hasattr(self, "get_nvme_health_info"):
+            try:
+                nvmes = self.get_nvme_health_info(force=False) or []
+                if nvmes:
+                    d0 = nvmes[0]
+                    model = str(d0.get("model") or d0.get("device") or "NVMe SSD")
+                    wear = int(d0.get("percentage_used", -1) if d0.get("percentage_used") is not None else -1)
+                    temp = float(d0.get("temperature_c") or 0.0)
+                    crit = int(d0.get("critical_warning") or 0)
+                    nvme_det = f"{model}"
+                    if wear >= 0:
+                        nvme_det += f" • Desgaste: {wear}% (Saúde: {max(0, 100 - wear)}%)"
+                    if temp > 0:
+                        nvme_det += f" • Temp: {temp:.0f}°C"
+                    if crit > 0 or wear >= 95 or temp >= 78:
+                        checks.append(self._build_check_item(
+                            "nvme_smart",
+                            "Saúde do SSD NVMe (SMART)",
+                            "error",
+                            "Alerta crítico no SSD NVMe (desgaste extremo, superaquecimento ou falha SMART). Faça backup!",
+                            nvme_det,
+                        ))
+                    elif wear >= 85 or temp >= 68:
+                        checks.append(self._build_check_item(
+                            "nvme_smart",
+                            "Saúde do SSD NVMe (SMART)",
+                            "warn",
+                            "Desgaste avançado ou temperatura alta detectada no SSD NVMe.",
+                            nvme_det,
+                        ))
+                    else:
+                        checks.append(self._build_check_item(
+                            "nvme_smart",
+                            "Saúde do SSD NVMe (SMART)",
+                            "ok",
+                            "SSD NVMe saudável sem alertas críticos SMART.",
+                            nvme_det,
+                        ))
+            except Exception:
+                pass
+
+        # 10) Swap & ZRAM (Memória Virtual)
+        try:
+            sw = psutil.swap_memory()
+            if sw.total <= 0:
+                checks.append(self._build_check_item(
+                    "swap_zram",
+                    "Swap & ZRAM (Memória Virtual)",
+                    "warn",
+                    "Nenhuma partição Swap ou ZRAM ativa. Se a RAM encher, jogos ou o navegador podem fechar abruptamente.",
+                    "Swap: 0 GB configurado",
+                ))
+            elif sw.percent >= 85.0:
+                checks.append(self._build_check_item(
+                    "swap_zram",
+                    "Swap & ZRAM (Memória Virtual)",
+                    "warn",
+                    "Uso de Swap muito elevado — o sistema está recorrendo intensamente à memória virtual.",
+                    f"Swap usada: {sw.used / (1024**3):.1f} / {sw.total / (1024**3):.1f} GB ({sw.percent:.0f}%)",
+                ))
+            else:
+                checks.append(self._build_check_item(
+                    "swap_zram",
+                    "Swap & ZRAM (Memória Virtual)",
+                    "ok",
+                    "Memória virtual (Swap/ZRAM) configurada e com folga.",
+                    f"Swap: {sw.used / (1024**3):.1f} / {sw.total / (1024**3):.1f} GB ({sw.percent:.0f}%)",
+                ))
+        except Exception:
+            pass
+
+        # 11) Saúde da Bateria
+        if self.features.battery:
+            try:
+                bat = self.get_battery_info()
+                if bat.available and bat.energy_full_design_wh > 0:
+                    health_pct = min(100.0, max(0.0, (bat.energy_full_wh / bat.energy_full_design_wh) * 100.0))
+                    bat_det = (
+                        f"Saúde: {health_pct:.0f}% ({bat.energy_full_wh:.1f}/{bat.energy_full_design_wh:.1f} Wh) • "
+                        f"Carga: {bat.capacity_percent}% • Ciclos: {bat.cycle_count if bat.cycle_count >= 0 else 'N/A'}"
+                    )
+                    if health_pct < 50.0:
+                        checks.append(self._build_check_item(
+                            "battery_health",
+                            "Saúde da Bateria",
+                            "error",
+                            "Degradação severa da bateria detectada (menos de 50% da capacidade original).",
+                            bat_det,
+                        ))
+                    elif health_pct < 70.0:
+                        checks.append(self._build_check_item(
+                            "battery_health",
+                            "Saúde da Bateria",
+                            "warn",
+                            "Bateria apresenta desgaste moderado. Manter a Conservação 80% ativa ajuda a prolongar a vida útil.",
+                            bat_det,
+                        ))
+                    else:
+                        checks.append(self._build_check_item(
+                            "battery_health",
+                            "Saúde da Bateria",
+                            "ok",
+                            "Bateria com boa retenção de capacidade.",
+                            bat_det,
+                        ))
+            except Exception:
+                pass
+
+        # 12) Serviços do Sistema com Falha (Systemd)
+        failed_units = self._query_failed_systemd_units()
+        if failed_units:
+            checks.append(self._build_check_item(
+                "systemd_failed",
+                "Serviços do Sistema (Systemd)",
+                "warn",
+                f"{len(failed_units)} serviço(s) do Linux estão em estado de falha no systemd.",
+                "Unidades: " + ", ".join(failed_units[:6]),
+            ))
+        elif shutil.which("systemctl"):
+            checks.append(self._build_check_item(
+                "systemd_failed",
+                "Serviços do Sistema (Systemd)",
+                "ok",
+                "Todos os serviços do sistema (systemd) estão operando sem falhas.",
+                "0 unidades em estado failed.",
+            ))
+
+        # 13) Processos Pesados em Segundo Plano (RAM)
+        try:
+            top_procs: List[Tuple[float, str, int]] = []
+            for p in psutil.process_iter(["pid", "name", "memory_percent"]):
+                try:
+                    mpct = float(p.info.get("memory_percent") or 0.0)
+                    if mpct >= 3.0:
+                        top_procs.append((mpct, str(p.info.get("name") or "?"), int(p.info.get("pid") or 0)))
+                except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+                    continue
+            top_procs.sort(reverse=True)
+            if top_procs:
+                top_str = " • ".join(f"{name} ({pct:.1f}%)" for pct, name, _pid in top_procs[:4])
+                if top_procs[0][0] >= 35.0 and vm.percent >= 75.0:
+                    checks.append(self._build_check_item(
+                        "background_hogs",
+                        "Processos Pesados em Memória",
+                        "warn",
+                        f"O processo '{top_procs[0][1]}' está consumindo {top_procs[0][0]:.0f}% da RAM total.",
+                        f"Maiores consumidores: {top_str}",
+                    ))
+                else:
+                    checks.append(self._build_check_item(
+                        "background_hogs",
+                        "Processos em Segundo Plano",
+                        "ok",
+                        "Nenhum processo está consumindo memória de forma anormal.",
+                        f"Top RAM: {top_str}",
+                    ))
+        except Exception:
+            pass
+
+        # 14) Logs de Erro Recentes do Kernel/Sistema
+        sys_crashes = self._scan_recent_crash_logs()
+        if sys_crashes:
+            for idx, cr in enumerate(sys_crashes):
+                checks.append(self._build_check_item(
+                    f"sys_log_{cr['tag']}_{idx}",
+                    cr["title"],
+                    cr["severity"],
+                    cr["desc"],
+                    "Detectado nos registros do sistema (últimos 20 min).",
+                    fix_id=cr.get("fix_id", ""),
+                    fix_label="Destravar GPU / PowerD" if cr.get("fix_id") == "fix_gpu_power_20w" else "",
+                ))
+        else:
+            checks.append(self._build_check_item(
+                "sys_log_clean",
+                "Logs Recentes do Sistema (Kernel / Journal)",
+                "ok",
+                "Nenhum erro crítico de disco (I/O), memória (OOM) ou driver NVIDIA registrado nos últimos 20 minutos.",
+                "Registro do sistema limpo.",
+            ))
+
         return self._finalize_diagnostic_report(checks)
 
     # -------------------------------------------------------------------------
@@ -821,9 +1095,23 @@ class DiagnosticsHealthMixin:
                 f"RAM: {vm.percent:.0f}%" + (f" • VRAM: {nv['vram_used_mb']}/{nv['vram_total_mb']} MB" if nv["vram_total_mb"] > 0 else ""),
             ))
 
-        # 7) Drivers Vulkan (DXVK / Proton / Steam)
+        # 7) Drivers Vulkan (64/32-bit), NVIDIA DRM Modeset & Ferramentas Gamer
         if nv["present"]:
             nv_icds = glob.glob("/usr/share/vulkan/icd.d/*nvidia*.json") + glob.glob("/etc/vulkan/icd.d/*nvidia*.json")
+            has_vk32 = any(
+                os.path.exists(p)
+                for p in ("/usr/lib32/libvulkan.so.1", "/usr/lib/i386-linux-gnu/libvulkan.so.1", "/usr/lib/libvulkan.so.1")
+            )
+            has_gm = bool(shutil.which("gamemoderun"))
+            has_mh = bool(shutil.which("mangohud"))
+            has_gs = bool(shutil.which("gamescope"))
+            modeset_val = self._read_file_text("/sys/module/nvidia_drm/parameters/modeset").upper()
+            stack_tools = (
+                f"GameMode: {'OK' if has_gm else 'Não'} • "
+                f"MangoHud: {'OK' if has_mh else 'Não'} • "
+                f"Gamescope: {'OK' if has_gs else 'Não'} • "
+                f"nvidia-drm.modeset: {modeset_val or 'N/A'}"
+            )
             if not nv_icds:
                 checks.append(self._build_check_item(
                     "game_graphics_stack",
@@ -832,14 +1120,154 @@ class DiagnosticsHealthMixin:
                     "Arquivo Vulkan ICD da NVIDIA não foi encontrado! Jogos via Proton/DXVK podem falhar ao abrir ou rodar na GPU integrada.",
                     "Instale o pacote nvidia-utils / vulkan-icd-loader da sua distribuição.",
                 ))
-            else:
-                has_gm = bool(shutil.which("gamemoderun"))
+            elif not has_vk32:
                 checks.append(self._build_check_item(
                     "game_graphics_stack",
-                    "Vulkan NVIDIA & GameMode",
+                    "Vulkan 32-bit (Multilib) & Stack Gamer",
+                    "warn",
+                    "Biblioteca Vulkan 32-bit não detectada. Jogos antigos ou launchers Steam/Wine podem falhar ao iniciar.",
+                    f"ICD: {os.path.basename(nv_icds[0])} • {stack_tools}",
+                ))
+            else:
+                checks.append(self._build_check_item(
+                    "game_graphics_stack",
+                    "Vulkan NVIDIA & Stack Gamer",
                     "ok",
                     "Driver Vulkan NVIDIA instalado corretamente para jogos Steam/Proton.",
-                    f"ICD: {os.path.basename(nv_icds[0])} • GameMode: {'Instalado' if has_gm else 'Opcional (não instalado)'}",
+                    f"ICD: {os.path.basename(nv_icds[0])} • {stack_tools}",
+                ))
+
+            # 7.1) Clocks Travados da GPU NVIDIA (sem acordar D3cold!)
+            clock_cap_cfg = int(self.settings.get("nvidia_clock_cap_mhz", 0) or 0)
+            if not nv["suspended_d3cold"]:
+                low_clock_under_load = (
+                    ac_online and nv["util_pct"] >= 20 and 0 < nv["clock_mhz"] < 600
+                )
+                if (ac_online and 0 < clock_cap_cfg <= 1400) or low_clock_under_load:
+                    checks.append(self._build_check_item(
+                        "game_gpu_clocks",
+                        "Clocks & P-State da GPU NVIDIA",
+                        "warn",
+                        "A GPU NVIDIA parece estar com teto de clock baixo ou presa em P-State econômico na tomada.",
+                        f"Clock atual: {nv['clock_mhz']} MHz • P-State: {nv['pstate'] or 'N/A'} • Teto salvo: {clock_cap_cfg or 'Desativado'} MHz",
+                        fix_id="fix_nvidia_clocks",
+                        fix_label="Destravar Clocks GPU",
+                    ))
+                else:
+                    checks.append(self._build_check_item(
+                        "game_gpu_clocks",
+                        "Clocks & P-State da GPU NVIDIA",
+                        "ok",
+                        "Clocks da GPU NVIDIA sem restrição artificial na tomada.",
+                        f"Clock: {nv['clock_mhz']} MHz • P-State: {nv['pstate'] or 'N/A'}",
+                    ))
+
+        # 7.2) Taxa de Atualização da Tela (Hz) em Jogos
+        if self.features.refresh_rate:
+            try:
+                r_info = self.get_display_refresh_info()
+                if r_info.available and r_info.available_rates:
+                    max_hz = max(r_info.available_rates)
+                    cur_hz = int(r_info.current_hz or 0)
+                    vrr_txt = f" • VRR: {r_info.vrr_policy}" if getattr(r_info, "vrr_policy", "") else ""
+                    if ac_online and max_hz >= 100 and 0 < cur_hz <= 65:
+                        checks.append(self._build_check_item(
+                            "game_display_hz",
+                            "Taxa de Atualização da Tela (Hz)",
+                            "warn",
+                            f"A tela está em {cur_hz} Hz mesmo na tomada, mas seu painel suporta até {max_hz} Hz!",
+                            f"Tela: {r_info.display_name or 'Interna'} ({cur_hz} Hz / máx {max_hz} Hz){vrr_txt}",
+                            fix_id="fix_game_refresh_rate",
+                            fix_label=f"Subir para {max_hz} Hz",
+                        ))
+                    else:
+                        checks.append(self._build_check_item(
+                            "game_display_hz",
+                            "Taxa de Atualização da Tela (Hz)",
+                            "ok",
+                            f"Tela operando em {cur_hz} Hz (máx suportado: {max_hz} Hz).",
+                            f"Tela: {r_info.display_name or 'Interna'}{vrr_txt}",
+                        ))
+            except Exception:
+                pass
+
+        # 7.3) Limites do Kernel Linux para Jogos (vm.max_map_count & split_lock_mitigation)
+        try:
+            max_map = self._read_file_int("/proc/sys/vm/max_map_count", default=-1)
+            split_lock = self._read_file_int("/proc/sys/kernel/split_lock_mitigation", default=-1)
+            sysctl_issues: List[str] = []
+            if 0 < max_map < 524288:
+                sysctl_issues.append(f"vm.max_map_count={max_map} (recomendado >= 1048576)")
+            if split_lock == 1:
+                sysctl_issues.append("split_lock_mitigation=1 (pode causar queda severa de FPS no Proton/Wine)")
+            if sysctl_issues:
+                checks.append(self._build_check_item(
+                    "game_kernel_sysctl",
+                    "Parâmetros do Kernel para Jogos (Proton / Steam)",
+                    "warn",
+                    "Limites padrão do kernel podem causar crashes ou quedas de FPS em jogos modernos via Proton/Wine.",
+                    " • ".join(sysctl_issues),
+                    fix_id="fix_gaming_sysctl",
+                    fix_label="Otimizar Kernel p/ Jogos",
+                ))
+            elif max_map > 0:
+                checks.append(self._build_check_item(
+                    "game_kernel_sysctl",
+                    "Parâmetros do Kernel para Jogos (Proton / Steam)",
+                    "ok",
+                    "Parâmetros do kernel otimizados para jogos modernos (Steam/Proton).",
+                    f"vm.max_map_count={max_map}" + (f" • split_lock_mitigation={split_lock}" if split_lock >= 0 else ""),
+                ))
+        except Exception:
+            pass
+
+        # 7.4) Espaço Livre para Jogos & Shader Cache
+        try:
+            steam_dir = os.path.expanduser("~/.local/share/Steam")
+            check_path = steam_dir if os.path.exists(steam_dir) else os.path.expanduser("~")
+            du_g = shutil.disk_usage(check_path)
+            free_gb_g = du_g.free / (1024 ** 3)
+            pct_g = (du_g.used / float(du_g.total) * 100.0) if du_g.total > 0 else 0.0
+            if free_gb_g < 15.0 or pct_g >= 90.0:
+                checks.append(self._build_check_item(
+                    "game_disk_shaders",
+                    "Espaço em Disco para Jogos & Shaders",
+                    "warn" if free_gb_g >= 5.0 else "error",
+                    f"Apenas {free_gb_g:.1f} GB livres na partição de jogos — compilação de shaders e updates podem falhar ou travar.",
+                    f"Partição ({check_path}): {pct_g:.0f}% usado ({free_gb_g:.1f} GB livres)",
+                    fix_id="open_storage_cleaner",
+                    fix_label="Liberar Espaço",
+                ))
+            else:
+                checks.append(self._build_check_item(
+                    "game_disk_shaders",
+                    "Espaço em Disco para Jogos & Shaders",
+                    "ok",
+                    f"Espaço livre adequado para jogos e cache de shaders ({free_gb_g:.1f} GB livres).",
+                    f"Uso da partição: {pct_g:.0f}%",
+                ))
+        except Exception:
+            pass
+
+        # 7.5) Auto-Switch em Jogos
+        if self.features.platform_profile and hasattr(self, "get_game_auto_switch"):
+            if not self.get_game_auto_switch():
+                checks.append(self._build_check_item(
+                    "game_auto_switch",
+                    "Auto-Switch Automático em Jogos",
+                    "warn",
+                    "O Auto-Switch de jogos está desligado — o notebook não troca para Desempenho/Max-Power sozinho ao abrir um jogo.",
+                    "Ative para alternar perfil térmico automaticamente ao iniciar jogos.",
+                    fix_id="fix_enable_game_auto",
+                    fix_label="Ativar Auto-Switch",
+                ))
+            else:
+                checks.append(self._build_check_item(
+                    "game_auto_switch",
+                    "Auto-Switch Automático em Jogos",
+                    "ok",
+                    "Auto-Switch em jogos ativo — perfil será elevado automaticamente ao jogar.",
+                    "Monitoramento Steam / Heroic / Proton habilitado.",
                 ))
 
         # 8) Logs de Crash Recentes (últimos 20 minutos)
@@ -876,18 +1304,18 @@ class DiagnosticsHealthMixin:
         fixable_ids: List[str] = []
         for c in checks:
             fid = c.get("fix_id", "")
-            if fid and fid not in fixable_ids:
+            if fid and fid != "open_storage_cleaner" and fid not in fixable_ids:
                 fixable_ids.append(fid)
 
         if errors:
             overall = "error"
-            summary = f"{len(errors)} problema(s) crítico(s) encontrado(s) — clique em 'Corrigir Tudo' para resolver."
+            summary = tr(f"{len(errors)} problema(s) crítico(s) encontrado(s) — clique em 'Corrigir Tudo' para resolver.")
         elif warns:
             overall = "warn"
-            summary = f"{len(warns)} ponto(s) de atenção encontrado(s)."
+            summary = tr(f"{len(warns)} ponto(s) de atenção encontrado(s).")
         else:
             overall = "ok"
-            summary = "Tudo certo! Nenhum problema de desempenho ou energia foi encontrado."
+            summary = tr("Tudo certo! Nenhum problema de desempenho ou energia foi encontrado.")
 
         return {
             "overall": overall,
@@ -896,6 +1324,25 @@ class DiagnosticsHealthMixin:
             "checks": checks,
             "fixable_ids": fixable_ids,
         }
+
+    def format_diagnostic_report_markdown(self, report: Dict[str, Any], mode_label: str = "Sistema") -> str:
+        """Formata o relatório de diagnóstico em Markdown limpo para copiar ou salvar."""
+        lines = [
+            f"# Ducksvantage — {tr('Relatório de Diagnóstico')} ({tr(mode_label)})",
+            f"- **Timestamp:** {report.get('timestamp', '')}",
+            f"- **Status:** {str(report.get('overall', 'ok')).upper()}",
+            f"- **Summary:** {report.get('summary', '')}",
+            "",
+        ]
+        for chk in (report.get("checks") or []):
+            st = str(chk.get("status", "ok")).upper()
+            lines.append(f"### [{st}] {chk.get('title', '')}")
+            if chk.get("summary"):
+                lines.append(f"- {chk['summary']}")
+            if chk.get("detail"):
+                lines.append(f"- _{chk['detail']}_")
+            lines.append("")
+        return "\n".join(lines).strip() + "\n"
 
     # -------------------------------------------------------------------------
     # 3. Reparos Automáticos em 1 Clique
@@ -967,7 +1414,55 @@ class DiagnosticsHealthMixin:
         if fid == "fix_gpu_power_20w":
             return self._fix_gpu_power_20w_lock(allow_elevation=allow_elevation)
 
-        return False, f"Correção '{fix_id}' não reconhecida."
+        if fid == "fix_game_refresh_rate":
+            if not self.features.refresh_rate:
+                return False, tr("Controle de taxa de atualização não suportado neste painel.")
+            r_info = self.get_display_refresh_info()
+            if not r_info.available or not r_info.available_rates:
+                return False, tr("Não foi possível detectar as taxas de atualização disponíveis.")
+            max_hz = max(r_info.available_rates)
+            ok, msg = self.set_refresh_rate(max_hz)
+            return ok, (tr(f"Taxa de atualização ajustada para {max_hz} Hz.") if ok else msg)
+
+        if fid == "fix_nvidia_clocks":
+            if hasattr(self, "set_nvidia_power_and_clock"):
+                ok, msg = self.set_nvidia_power_and_clock(power_w=None, clock_cap_mhz=0, allow_elevation=allow_elevation)
+                return ok, (tr("Teto de clock da GPU NVIDIA removido (clocks livres).") if ok else msg)
+            return False, tr("Controle de clock NVIDIA indisponível.")
+
+        if fid == "fix_enable_game_auto":
+            if hasattr(self, "set_game_auto_switch"):
+                self.set_game_auto_switch(True)
+                return True, tr("Auto-Switch automático em jogos ativado.")
+            return False, tr("Auto-Switch indisponível.")
+
+        if fid == "fix_gaming_sysctl":
+            cmds: List[str] = []
+            max_map = self._read_file_int("/proc/sys/vm/max_map_count", default=-1)
+            split_lock = self._read_file_int("/proc/sys/kernel/split_lock_mitigation", default=-1)
+            if 0 < max_map < 1048576:
+                cmds.append("sysctl -w vm.max_map_count=1048576")
+            if split_lock == 1:
+                cmds.append("sysctl -w kernel.split_lock_mitigation=0")
+            if not cmds:
+                return True, tr("Parâmetros do kernel já estão otimizados para jogos.")
+            if not allow_elevation and os.geteuid() != 0:
+                return False, tr("Permissão de administrador necessária para ajustar parâmetros do kernel.")
+            full_cmd = " && ".join(cmds)
+            try:
+                if os.geteuid() == 0:
+                    res = subprocess.run(["sh", "-c", full_cmd], capture_output=True, text=True, timeout=15)
+                elif shutil.which("pkexec"):
+                    res = subprocess.run(["pkexec", "sh", "-c", full_cmd], capture_output=True, text=True, timeout=60)
+                else:
+                    return False, tr("pkexec não encontrado para ajustar sysctl.")
+                if res.returncode == 0:
+                    return True, tr("Parâmetros do kernel otimizados para jogos nesta sessão (max_map_count / split_lock).")
+                return False, tr("Elevação cancelada ou erro ao aplicar parâmetros do kernel.")
+            except Exception as e:
+                return False, str(e)
+
+        return False, tr(f"Correção '{fix_id}' não reconhecida.")
 
     def _restore_wmi_power_defaults(self, allow_elevation: bool = True) -> Tuple[bool, str]:
         """Restaura atributos Lenovo WMI Other (cTGP, PPAB, AC Offset, cpu/gpu_temp) ao padrão de fábrica."""
@@ -1075,11 +1570,19 @@ class DiagnosticsHealthMixin:
             "fix_cpu_power": 4,
             "fix_wmi_defaults": 5,
             "fix_gpu_power_20w": 6,
-            "fix_profile_sync": 7,
-            "wake_gpu": 8,
-            "fix_fan_turbo": 9,
+            "fix_nvidia_clocks": 7,
+            "fix_game_refresh_rate": 8,
+            "fix_gaming_sysctl": 9,
+            "fix_enable_game_auto": 10,
+            "fix_profile_sync": 11,
+            "wake_gpu": 12,
+            "fix_fan_turbo": 13,
         }
-        ordered = sorted(dict.fromkeys(fix_ids), key=lambda k: priority.get(k, 50))
+        # Não inclui ações puramente de navegação de UI (ex.: open_storage_cleaner) no Corrigir Tudo
+        actionable = [fid for fid in dict.fromkeys(fix_ids) if fid and fid != "open_storage_cleaner"]
+        if not actionable:
+            return True, tr("Nenhuma correção automática pendente.")
+        ordered = sorted(actionable, key=lambda k: priority.get(k, 50))
         ok_msgs: List[str] = []
         err_msgs: List[str] = []
         for fid in ordered:
@@ -1091,5 +1594,6 @@ class DiagnosticsHealthMixin:
         if err_msgs and not ok_msgs:
             return False, " | ".join(err_msgs)
         if err_msgs:
-            return True, f"Aplicado com avisos: {' • '.join(ok_msgs)} (Avisos: {'; '.join(err_msgs)})"
+            return True, f"{tr('Aplicado com avisos')}: {' • '.join(ok_msgs)} ({tr('Avisos')}: {'; '.join(err_msgs)})"
         return True, " • ".join(ok_msgs)
+

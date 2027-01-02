@@ -2,8 +2,10 @@
 
 import datetime
 import glob
+import logging
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -22,6 +24,8 @@ try:
 except ImportError:
     pynvml = None
     HAS_PYNVML = False
+
+logger = logging.getLogger("ducksvantage.telemetry")
 
 
 class TelemetryBatteryNetworkMixin:
@@ -237,6 +241,23 @@ class TelemetryBatteryNetworkMixin:
             self.paths.usb_charging, "1" if enable else "0", allow_elevation=allow_elevation
         )
 
+    def get_camera_power(self) -> bool:
+        """Retorna True se a webcam está ligada no chip EC (camera_power=1) ou False se bloqueada (0)."""
+        if not self.paths.camera_power:
+            return True
+        return self._read_file_int(self.paths.camera_power, default=1) == 1
+
+    def set_camera_power(self, enable: bool, allow_elevation: bool = True) -> Tuple[bool, str]:
+        """Ativa (1) ou corta fisicamente (0) a alimentação da câmera via chip EC Lenovo."""
+        if not self.paths.camera_power:
+            return False, "Privacidade física da câmera via EC não suportada neste modelo."
+        ok, msg = PermissionsManager.write_sysfs_value(
+            self.paths.camera_power, "1" if enable else "0", allow_elevation=allow_elevation
+        )
+        if ok:
+            return True, ("Câmera liberada no hardware." if enable else "Câmera bloqueada fisicamente no EC.")
+        return False, msg
+
     def get_kbd_backlight(self) -> int:
         """Retorna o nível atual de brilho do teclado (0=Desligado, 1=Baixo, 2=Alto)."""
         if not self.paths.kbd_backlight:
@@ -299,8 +320,8 @@ class TelemetryBatteryNetworkMixin:
                             self._cached_touchpad_status = locked
                             self._last_touchpad_scan = now
                             return locked
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("Falha no pkexec Wi-Fi power_save: %s", e)
 
             if (
                 self._touchpad_event_name
@@ -327,8 +348,8 @@ class TelemetryBatteryNetworkMixin:
                             self._cached_touchpad_status = locked
                             self._last_touchpad_scan = now
                             return locked
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("Falha no pkexec Wi-Fi power_save: %s", e)
 
         return bool(self.settings.get("touchpad_locked", False))
 
@@ -535,8 +556,8 @@ class TelemetryBatteryNetworkMixin:
                         bit_v = getattr(pynvml, attr_name, 0)
                         if bit_v and (mask & int(bit_v)) and tag not in thr_reasons:
                             thr_reasons.append(tag)
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("Falha no pkexec Wi-Fi power_save: %s", e)
                 self._cached_gpu_throttle_reasons = thr_reasons
 
                 self._cached_gpu_name = name
@@ -626,8 +647,8 @@ class TelemetryBatteryNetworkMixin:
                             )
                             self._cached_nvidia_metrics = nv_metrics
                             return nv_metrics
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("Falha no pkexec Wi-Fi power_save: %s", e)
 
                 if self._cached_nvidia_metrics is not None:
                     return self._cached_nvidia_metrics
@@ -809,8 +830,12 @@ class TelemetryBatteryNetworkMixin:
                 metrics.status_label = f"Fan 1: {metrics.rpm} RPM | Fan 2: {metrics.second_rpm} RPM"
             elif metrics.rpm > 0:
                 metrics.status_label = f"{metrics.rpm} RPM (Ativa)"
-            elif metrics.ec_fan_mode == 3 and self.features.fan_control:
-                metrics.status_label = "Turbo Máximo (Acelerando EC)"
+            elif (
+                self.features.fan_control
+                and getattr(self, "_fan_fullspeed_path", None)
+                and self._read_fan_fullspeed_state() == 1
+            ):
+                metrics.status_label = "Turbo Máximo (fan_fullspeed)"
             else:
                 cpu_temp_c = 0.0
                 if self.paths.cpu_temp_input:
@@ -1000,8 +1025,8 @@ class TelemetryBatteryNetworkMixin:
                         elif "power save: off" in out_low:
                             status.wifi_power_save_on = False
                             ps_detected = True
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("Falha no pkexec Wi-Fi power_save: %s", e)
 
             if not ps_detected:
                 pm_ctrl = self._read_file_text(f"/sys/class/net/{wifi_if}/device/power/control")
@@ -1080,9 +1105,9 @@ class TelemetryBatteryNetworkMixin:
         if allow_elevation and ((has_iw and not iw_ok) or (not has_iw and not sysfs_ok and not nmcli_ok)) and shutil.which("pkexec"):
             cmds = []
             if has_iw and not iw_ok:
-                cmds.append(f"iw dev {wifi_if} set power_save {state_word}")
+                cmds.append(f"iw dev {shlex.quote(wifi_if)} set power_save {shlex.quote(state_word)}")
             if not sysfs_ok and os.path.exists(pm_path):
-                cmds.append(f"echo '{pm_word}' > '{pm_path}' && chmod 0666 '{pm_path}'")
+                cmds.append(f"printf '%s' {shlex.quote(pm_word)} > {shlex.quote(pm_path)} && chmod 0666 {shlex.quote(pm_path)}")
             if cmds:
                 try:
                     res = subprocess.run(
@@ -1093,8 +1118,8 @@ class TelemetryBatteryNetworkMixin:
                         if has_iw:
                             iw_ok = True
                         sysfs_ok = True
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("Falha no pkexec Wi-Fi power_save: %s", e)
 
         if has_iw and not iw_ok:
             if not allow_elevation and nmcli_ok:
@@ -1253,8 +1278,9 @@ class TelemetryBatteryNetworkMixin:
             self.paths.charge_types,
             self.paths.fn_lock,
             self.paths.usb_charging,
+            self.paths.camera_power,
             self.paths.touchpad,
-            self.paths.fan_mode,
+            getattr(self, "_fan_fullspeed_path", None),
             self.paths.hwmon_pwm1,
             self.paths.hwmon_pwm1_enable,
             self.paths.kbd_backlight,

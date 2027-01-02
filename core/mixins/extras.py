@@ -4,6 +4,7 @@ import fcntl
 import glob
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -18,6 +19,7 @@ from core.permissions import PermissionsManager
 
 APP_VERSION = "2.6.0"
 GITHUB_REPO = "Patopatetico2-lab/DucksVantage"
+logger = logging.getLogger("ducksvantage.extras")
 
 
 class PresetsDiagnosticsRgbMixin:
@@ -127,6 +129,54 @@ class PresetsDiagnosticsRgbMixin:
         self.settings.set("user_presets", presets)
         summary = self.format_user_preset_summary(preset)
         return True, f"Preset '{clean_name}' {'atualizado' if replaced else 'salvo'}: {summary}", preset
+
+    def seed_recommended_lenovo_presets(self) -> Tuple[bool, str, int]:
+        """Cria 3 presets Lenovo prontos adaptados ao hardware detectado sem sobrescrever presets existentes."""
+        supported = self.get_supported_canonical_profiles() if self.features.platform_profile else []
+        min_hz, max_hz = 0, 0
+        if self.features.refresh_rate:
+            try:
+                ref_info = self.get_display_refresh_info()
+                if ref_info.available and len(ref_info.available_rates) > 1:
+                    min_hz = min(ref_info.available_rates)
+                    max_hz = max(ref_info.available_rates)
+            except Exception:
+                pass
+
+        p_max: Dict[str, Any] = {"id": "lenovo-jogos-max", "name": "Jogos Máximo"}
+        if supported:
+            p_max["profile"] = "max-power" if "max-power" in supported else ("performance" if "performance" in supported else supported[-1])
+        if self.features.turbo_boost:
+            p_max["turbo_enabled"] = True
+        if max_hz >= 100:
+            p_max["refresh_hz"] = int(max_hz)
+
+        p_cool: Dict[str, Any] = {"id": "lenovo-jogos-frios", "name": "Jogos Frios & Silenciosos"}
+        if supported:
+            p_cool["profile"] = "balanced" if "balanced" in supported else supported[0]
+        if self.features.turbo_boost:
+            p_cool["turbo_enabled"] = True
+
+        p_study: Dict[str, Any] = {"id": "lenovo-estudo-eco", "name": "Estudo na Bateria"}
+        if supported:
+            p_study["profile"] = "low-power" if "low-power" in supported else supported[0]
+        if self.features.turbo_boost:
+            p_study["turbo_enabled"] = False
+        if min_hz >= 48:
+            p_study["refresh_hz"] = int(min_hz)
+
+        existing = self.get_user_presets()
+        existing_ids = {str(p.get("id", "")) for p in existing}
+        added = 0
+        for cand in (p_max, p_cool, p_study):
+            if cand["id"] not in existing_ids and len(existing) < 12:
+                existing.append(cand)
+                existing_ids.add(cand["id"])
+                added += 1
+        self.settings.set("user_presets", existing)
+        if added == 0:
+            return True, "Presets Lenovo recomendados já existem na sua lista.", 0
+        return True, f"{added} presets Lenovo criados.", added
 
     def apply_user_preset(self, preset_id: str, allow_elevation: bool = True) -> Tuple[bool, str]:
         """Aplica todas as configurações suportadas de um preset salvo."""
@@ -970,7 +1020,9 @@ class PresetsDiagnosticsRgbMixin:
         dst_path = os.path.join(target_dir, clean_name)
 
         expected_sha = ""
-        if sha256_url and self._is_trusted_github_url(sha256_url):
+        if sha256_url:
+            if not self._is_trusted_github_url(sha256_url):
+                return False, "URL de checksum SHA-256 rejeitada (permitido apenas GitHub HTTPS).", ""
             try:
                 req_s = urllib.request.Request(sha256_url, headers={"User-Agent": f"Ducksvantage/{APP_VERSION}"})
                 with urllib.request.urlopen(req_s, timeout=min(timeout, 10.0)) as resp_s:
@@ -978,10 +1030,15 @@ class PresetsDiagnosticsRgbMixin:
                 for line in txt_s.splitlines():
                     parts = line.strip().split()
                     if len(parts) >= 2 and os.path.basename(parts[-1].lstrip("*")) == clean_name:
-                        expected_sha = parts[0].lower()
-                        break
-            except Exception:
-                expected_sha = ""
+                        cand_sha = parts[0].lower()
+                        if re.fullmatch(r"[0-9a-f]{64}", cand_sha):
+                            expected_sha = cand_sha
+                            break
+            except Exception as e:
+                logger.debug("Falha ao baixar checksum SHA-256 (%s): %s", sha256_url, e)
+                return False, f"Não foi possível obter o checksum SHA-256 oficial para {clean_name}. Download abortado.", ""
+            if not expected_sha:
+                return False, f"Checksum SHA-256 válido não encontrado para {clean_name}. Download abortado.", ""
 
         tmp_path = ""
         try:

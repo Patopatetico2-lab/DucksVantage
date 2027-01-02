@@ -31,6 +31,7 @@ class DisplayMuxBiosMixin:
         "gpu_nv_cpu_boost",
         "ppt_cpu_cl",
         "ppt_pl1_spl",
+        "ppt_pl1_tau",
         "ppt_pl2_sppt",
         "ppt_pl3_fppt",
         "cpu_temp",

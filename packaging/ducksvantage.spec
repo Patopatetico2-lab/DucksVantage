@@ -60,10 +60,12 @@ chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/conservation_mode 2>/dev/
 chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/rapid_charge 2>/dev/null || :
 chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/fn_lock 2>/dev/null || :
 chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/usb_charging 2>/dev/null || :
+chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/camera_power 2>/dev/null || :
 chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/touchpad 2>/dev/null || :
 chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/fan_mode 2>/dev/null || :
 chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/lcd_overdrive 2>/dev/null || :
 chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/gpu_mode 2>/dev/null || :
+chmod 0666 /sys/bus/platform/drivers/legion/*/fan_fullspeed /sys/bus/platform/drivers/legion/*/full_fan_speed /sys/bus/platform/drivers/legion_laptop/*/fan_fullspeed /sys/bus/platform/drivers/legion_laptop/*/full_fan_speed 2>/dev/null || :
 chmod 0666 /sys/class/leds/*kbd_backlight*/brightness 2>/dev/null || :
 chmod 0666 /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null || :
 chmod 0666 /sys/devices/system/cpu/cpufreq/boost 2>/dev/null || :
@@ -78,11 +80,6 @@ chmod 0666 /sys/class/hwmon/hwmon*/pwm* /sys/class/hwmon/hwmon*/fan*_target 2>/d
 chmod 0666 /sys/class/net/*/device/power/control 2>/dev/null || :
 chmod 0666 /sys/bus/usb/devices/*/power/wakeup 2>/dev/null || :
 chmod 0666 /sys/class/backlight/*/brightness 2>/dev/null || :
-for hdir in /sys/class/hidraw/hidraw*; do
-    if [ -f "$hdir/device/uevent" ] && grep -qi "048D" "$hdir/device/uevent"; then
-        chmod 0666 "/dev/$(basename "$hdir")" 2>/dev/null || :
-    fi
-done
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database /usr/share/applications >/dev/null 2>&1 || :
 fi

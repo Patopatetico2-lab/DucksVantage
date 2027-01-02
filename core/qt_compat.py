@@ -14,7 +14,7 @@ try:
     from PyQt6.QtGui import (
         QColor, QFont, QPainter, QPainterPath, QPolygonF, QBrush, QPen,
         QLinearGradient, QConicalGradient, QIcon, QAction, QPixmap,
-        QShortcut, QKeySequence, QCursor, QGuiApplication, QDesktopServices
+        QShortcut, QKeySequence, QCursor, QGuiApplication, QDesktopServices, QPalette
     )
     from PyQt6.QtWidgets import (
         QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -22,7 +22,7 @@ try:
         QProgressBar, QStackedWidget, QMessageBox, QGraphicsDropShadowEffect,
         QSizePolicy, QSystemTrayIcon, QMenu, QGraphicsOpacityEffect,
         QSlider, QComboBox, QLineEdit, QDialog, QFileDialog, QColorDialog, QPlainTextEdit,
-        QListWidget, QListWidgetItem
+        QListWidget, QListWidgetItem, QCheckBox, QAbstractItemView
     )
     QT_LIB = "PyQt6"
 except ImportError:
@@ -35,7 +35,7 @@ except ImportError:
         from PySide6.QtGui import (
             QColor, QFont, QPainter, QPainterPath, QPolygonF, QBrush, QPen,
             QLinearGradient, QConicalGradient, QIcon, QAction, QPixmap,
-            QShortcut, QKeySequence, QCursor, QGuiApplication, QDesktopServices
+            QShortcut, QKeySequence, QCursor, QGuiApplication, QDesktopServices, QPalette
         )
         from PySide6.QtWidgets import (
             QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -43,7 +43,7 @@ except ImportError:
             QProgressBar, QStackedWidget, QMessageBox, QGraphicsDropShadowEffect,
             QSizePolicy, QSystemTrayIcon, QMenu, QGraphicsOpacityEffect,
             QSlider, QComboBox, QLineEdit, QDialog, QFileDialog, QColorDialog, QPlainTextEdit,
-            QListWidget, QListWidgetItem
+            QListWidget, QListWidgetItem, QCheckBox, QAbstractItemView
         )
         QT_LIB = "PySide6"
     except ImportError:

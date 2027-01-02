@@ -2,6 +2,7 @@
 
 import datetime
 import glob
+import logging
 import os
 import shutil
 import struct
@@ -17,6 +18,7 @@ from core.key_mapper import sanitize_key_mapping_slot
 UNDERVOLT_CANARY_FILE = os.path.expanduser("~/.config/ducksvantage/undervolt_canary.lock")
 UNDERVOLT_CANARY_FALLBACK = "/tmp/ducksvantage/undervolt_canary.lock"
 UNDERVOLT_CANARY_PATHS = (UNDERVOLT_CANARY_FILE, UNDERVOLT_CANARY_FALLBACK)
+logger = logging.getLogger("ducksvantage.thermal")
 
 
 class CpuThermalUndervoltMixin:
@@ -458,7 +460,6 @@ class CpuThermalUndervoltMixin:
             prev_turbo = bool(self.settings.get("pre_eco_turbo", True))
             prev_cons = bool(self.settings.get("pre_eco_conservation", False))
             prev_gpu_ctrl = str(self.settings.get("pre_eco_gpu_pci_control", "") or "").strip().lower()
-            prev_gpu_awake = bool(self.settings.get("pre_eco_gpu_was_awake", False))
 
             if restore_profile and "profile" in applied and self.paths.platform_profile:
                 pairs.append((self.paths.platform_profile, prev_prof))
@@ -795,38 +796,13 @@ class CpuThermalUndervoltMixin:
         return bool(self._hwmon_pwm_nodes or self.paths.hwmon_pwm1 or self._hwmon_fan_targets)
 
     def has_binary_fan_boost(self) -> bool:
-        """Retorna True quando o EC expõe apenas modo binário (Auto vs Rotação Máxima via VPC2004/fan_mode)."""
-        return bool(self.paths.fan_mode and not self.has_continuous_fan_control())
+        """Retorna True quando há apenas controle binário fan_fullspeed (driver legion/legion_laptop)."""
+        return bool(getattr(self, "_fan_fullspeed_path", None) and not self.has_continuous_fan_control())
 
     def _is_intel_pstate_active(self) -> bool:
         """Retorna True se o driver ativo de frequência da CPU for intel_pstate."""
         drv = (self._read_file_text("/sys/devices/system/cpu/cpu0/cpufreq/scaling_driver") or "").lower()
         return "intel_pstate" in drv
-
-    def _pulse_vpc_fan_boost(self, allow_elevation: bool = False) -> bool:
-        """
-        Ativa rotação máxima (~5500 RPM) via VPC2004/fan_mode no Lenovo LOQ/IdeaPad.
-        Importante: escrever '0' seguido de '2' em 60ms enquanto fan_mode==3 CANCELA o boost
-        de volta para 133 no EC do LOQ! Quando cur_fm==3, o Turbo já está ativo; só escrevemos
-        '2' quando cur_fm != 3 (ativação inicial ou após o fim natural do ciclo do EC).
-        """
-        fm_path = self.paths.fan_mode
-        if not fm_path or not os.path.exists(fm_path):
-            return False
-        if not (allow_elevation or os.access(fm_path, os.W_OK)):
-            return False
-
-        cur_fm = self._read_file_int(fm_path, default=-1)
-        if cur_fm == 3:
-            self._last_ec_fan_mode = 3
-            return True
-
-        ok, _ = PermissionsManager.write_sysfs_value(fm_path, "2", allow_elevation=allow_elevation)
-        if ok:
-            self._last_vpc_boost_pulse_ts = time.time()
-            after_fm = self._read_file_int(fm_path, default=3)
-            self._last_ec_fan_mode = after_fm if after_fm >= 0 else 3
-        return ok
 
     @staticmethod
     def _clamp_safe_fan_pct(target_pct: int, hottest_temp: float, gpu_temp: float = 0.0) -> int:
@@ -874,20 +850,13 @@ class CpuThermalUndervoltMixin:
                     wrote_any = wrote_any or ok
             if fs_path and os.path.exists(fs_path) and (allow_elevation or os.access(fs_path, os.W_OK)):
                 ok, _ = PermissionsManager.write_sysfs_value(fs_path, "0", allow_elevation=allow_elevation)
+                if ok:
+                    self._last_fan_fullspeed = 0
                 wrote_any = wrote_any or ok
-            if self.paths.fan_mode and os.path.exists(self.paths.fan_mode):
-                cur_fm = self._read_file_int(self.paths.fan_mode, default=-1)
-                if cur_fm in (0, 133):
-                    self._last_ec_fan_mode = cur_fm
-                    wrote_any = True
-                elif allow_elevation or os.access(self.paths.fan_mode, os.W_OK):
-                    ok, _ = PermissionsManager.write_sysfs_value(self.paths.fan_mode, "0", allow_elevation=allow_elevation)
-                    if ok:
-                        self._last_ec_fan_mode = self._read_file_int(self.paths.fan_mode, default=0)
-                    wrote_any = wrote_any or ok
+                self._restore_profile_after_fan_fullspeed(allow_elevation=allow_elevation)
             self._last_applied_pwm = -1
             self._fan_override_applied_by_app = False
-            return True if wrote_any or not (pwm_nodes or fan_targets or fs_path or self.paths.fan_mode) else False, None
+            return True if wrote_any or not (pwm_nodes or fan_targets or fs_path) else False, None
 
         effective_pct = self._clamp_safe_fan_pct(target_pct, hottest_temp, gpu_temp)
         self._last_applied_pwm = effective_pct
@@ -911,38 +880,24 @@ class CpuThermalUndervoltMixin:
                 ok, _ = PermissionsManager.write_sysfs_value(tgt_p, str(rpm_val), allow_elevation=allow_elevation)
                 wrote_any = wrote_any or ok
 
-        # 3. Nó fan_fullspeed (legion_laptop)
+        # 3. Nó fan_fullspeed (driver legion / legion_laptop — LenovoLegionLinux)
         if fs_path and os.path.exists(fs_path) and (allow_elevation or os.access(fs_path, os.W_OK)):
-            ok, _ = PermissionsManager.write_sysfs_value(fs_path, "1" if effective_pct >= 90 else "0", allow_elevation=allow_elevation)
+            target_fs = "1" if effective_pct >= 90 else "0"
+            if target_fs == "1":
+                self._ensure_custom_profile_for_fan_fullspeed(allow_elevation=allow_elevation)
+            ok, _ = PermissionsManager.write_sysfs_value(fs_path, target_fs, allow_elevation=allow_elevation)
+            if ok:
+                self._last_fan_fullspeed = int(target_fs)
             wrote_any = wrote_any or ok
-
-        # 4. Controle real Lenovo VPC2004:00/fan_mode (LOQ / IdeaPad: 2 = Full Speed ~5500 RPM, 0 = EC Auto)
-        if self.paths.fan_mode and os.path.exists(self.paths.fan_mode):
-            ec_mode = "2" if effective_pct >= 75 else "0"
-            cur_fm = self._read_file_int(self.paths.fan_mode, default=-1)
-            if ec_mode == "2":
-                if cur_fm == 3:
-                    # Turbo já está ativo no EC — NUNCA enviar '0'->'2' enquanto cur_fm==3!
-                    self._last_ec_fan_mode = 3
-                    wrote_any = True
-                else:
-                    if self._pulse_vpc_fan_boost(allow_elevation=allow_elevation):
-                        wrote_any = True
-            else:
-                if (force or cur_fm not in (0, 133)) and (allow_elevation or os.access(self.paths.fan_mode, os.W_OK)):
-                    ok, _ = PermissionsManager.write_sysfs_value(self.paths.fan_mode, "0", allow_elevation=allow_elevation)
-                    if ok:
-                        self._last_ec_fan_mode = self._read_file_int(self.paths.fan_mode, default=0)
-                    wrote_any = wrote_any or ok
 
         self._fan_override_applied_by_app = bool(wrote_any)
         return wrote_any, effective_pct
 
     def get_manual_fan_speed(self) -> Dict[str, Any]:
-        """Retorna o estado da velocidade manual direta (incluindo estado real do EC) e o último PWM aplicado."""
+        """Retorna o estado da velocidade manual direta (incluindo fan_fullspeed) e o último PWM aplicado."""
         enabled = bool(self.settings.get("manual_fan_enabled", False))
-        if not enabled and self.paths.fan_mode and os.path.exists(self.paths.fan_mode):
-            if self._read_file_int(self.paths.fan_mode, default=-1) == 3:
+        if not enabled and getattr(self, "_fan_fullspeed_path", None):
+            if self._read_fan_fullspeed_state() == 1:
                 enabled = True
         speed_pct = max(0, min(100, int(self.settings.get("manual_fan_speed_pct", 100) or 100)))
         return {
@@ -961,7 +916,7 @@ class CpuThermalUndervoltMixin:
     ) -> Tuple[bool, str]:
         """
         Ativa/desativa a velocidade manual fixa da ventoinha (ex.: 25%..100%) com guardrail térmico
-        e suporte real a EC PWM / fan*_target / VPC2004 fan_mode (~5500 RPM contínuo).
+        e suporte real a EC PWM / fan*_target / fan_fullspeed (legion / legion_laptop).
         """
         if not enabled:
             self.settings.update_many({
@@ -971,6 +926,13 @@ class CpuThermalUndervoltMixin:
             if not bool(self.settings.get("custom_fan_curve_enabled", False)):
                 self._write_fan_speed_pct(None, 40.0, force=True, allow_elevation=allow_elevation)
             return True, "Controle manual desativado. Ventoinha de volta ao automático do EC."
+
+        if not self.has_continuous_fan_control() and not getattr(self, "_fan_fullspeed_path", None):
+            return (
+                False,
+                "Turbo Máximo indisponível: o nó fan_fullspeed (driver legion_laptop / LenovoLegionLinux) "
+                "não foi detectado. O fan_mode=2 do ideapad_acpi é modo de limpeza de poeira e não é usado.",
+            )
 
         clamped_pct = 100 if self.has_binary_fan_boost() else max(25, min(100, int(speed_pct)))
         self.settings.update_many({
@@ -998,7 +960,9 @@ class CpuThermalUndervoltMixin:
 
         eff_val = eff if eff is not None else clamped_pct
         if self.has_binary_fan_boost():
-            return True, "Turbo Máximo ativo no EC (acelerando continuamente até ~5600 RPM)."
+            if self.settings.get("pre_turbo_platform_profile"):
+                return True, "Turbo Máximo ativo via fan_fullspeed (modo Custom ativado temporariamente)."
+            return True, "Turbo Máximo ativo via fan_fullspeed."
         return True, f"Velocidade manual aplicada no EC: {eff_val}% PWM."
 
     def set_custom_fan_curve(
@@ -1076,19 +1040,12 @@ class CpuThermalUndervoltMixin:
 
     def apply_dynamic_fan_curve_tick(self, force: bool = False) -> Optional[int]:
         """
-        Avalia velocidade manual fixa, boost contínuo em Max-Power ou curva customizada
-        e atualiza o PWM / Fan Mode no Embedded Controller da Lenovo sem bloquear a UI.
+        Avalia velocidade manual fixa ou curva customizada e atualiza o PWM / fan_fullspeed
+        no Embedded Controller da Lenovo sem bloquear a UI.
         """
         manual_on = bool(self.settings.get("manual_fan_enabled", False))
         curve_on = bool(self.settings.get("custom_fan_curve_enabled", False))
-        max_boost_active = bool(
-            not manual_on
-            and not curve_on
-            and getattr(self, "_max_power_active", False)
-            and self.paths.fan_mode
-            and getattr(self, "_fan_override_applied_by_app", False)
-        )
-        if not manual_on and not curve_on and not max_boost_active and not force:
+        if not manual_on and not curve_on and not force:
             return None
 
         cpu_temp = 45.0
@@ -1098,44 +1055,25 @@ class CpuThermalUndervoltMixin:
         gpu_temp = gpu_m.temperature_c if gpu_m.available else 0.0
         hottest_temp = max(cpu_temp, gpu_temp)
 
-        def _needs_vpc_reassert(safe_val: int) -> bool:
-            if safe_val < 75 or not self.paths.fan_mode or not os.path.exists(self.paths.fan_mode):
-                return False
-            cur_fm = self._read_file_int(self.paths.fan_mode, default=-1)
-            if cur_fm == 3:
-                return False
-            # Só reativa se o ciclo natural do EC terminou (cur_fm voltou para 0/133 após >= 35s)
-            now_t = time.time()
-            last_p = float(getattr(self, "_last_vpc_boost_pulse_ts", 0.0) or 0.0)
-            return last_p <= 0.0 or (now_t - last_p) >= 35.0
-
-        if max_boost_active:
-            if _needs_vpc_reassert(100) or force:
-                _, eff = self._write_fan_speed_pct(100, hottest_temp, force=True, allow_elevation=False, gpu_temp=gpu_temp)
-                return eff
-            return 100
-
         if manual_on:
             target_pct = 100 if self.has_binary_fan_boost() else max(
                 25, min(100, int(self.settings.get("manual_fan_speed_pct", 100) or 100))
             )
             safe_pct = self._clamp_safe_fan_pct(target_pct, hottest_temp, gpu_temp)
-            reassert_fm = _needs_vpc_reassert(safe_pct)
-            if not force and not reassert_fm and self._last_applied_pwm >= 0 and abs(safe_pct - self._last_applied_pwm) < 4:
+            if not force and self._last_applied_pwm >= 0 and abs(safe_pct - self._last_applied_pwm) < 4:
                 return self._last_applied_pwm
-            _, eff = self._write_fan_speed_pct(safe_pct, hottest_temp, force=bool(force or reassert_fm), allow_elevation=False, gpu_temp=gpu_temp)
+            _, eff = self._write_fan_speed_pct(safe_pct, hottest_temp, force=bool(force), allow_elevation=False, gpu_temp=gpu_temp)
             return eff
 
         pts = self.settings.get("custom_fan_curve_points", DEFAULT_FAN_CURVE_POINTS)
         target_pwm_pct = self.interpolate_fan_pwm(pts, hottest_temp)
         safe_pct = self._clamp_safe_fan_pct(target_pwm_pct, hottest_temp, gpu_temp)
-        reassert_fm = _needs_vpc_reassert(safe_pct)
 
         # Evitar escritas redundantes no EC se a variação for menor que 4% (histerese térmica)
-        if not force and not reassert_fm and self._last_applied_pwm >= 0 and abs(safe_pct - self._last_applied_pwm) < 4:
+        if not force and self._last_applied_pwm >= 0 and abs(safe_pct - self._last_applied_pwm) < 4:
             return self._last_applied_pwm
 
-        _, eff = self._write_fan_speed_pct(safe_pct, hottest_temp, force=bool(force or reassert_fm), allow_elevation=False, gpu_temp=gpu_temp)
+        _, eff = self._write_fan_speed_pct(safe_pct, hottest_temp, force=bool(force), allow_elevation=False, gpu_temp=gpu_temp)
         return eff
 
     def has_cooling_controls(self) -> bool:
@@ -1262,6 +1200,13 @@ class CpuThermalUndervoltMixin:
         if m == "curve" and not self.has_continuous_fan_control():
             m = "auto"
 
+        if m == "max" and not self.features.fan_control:
+            return (
+                False,
+                "Turbo Máximo indisponível: requer o nó fan_fullspeed do driver legion_laptop "
+                "(LenovoLegionLinux). O fan_mode=2 do ideapad_acpi é apenas limpeza de poeira.",
+            )
+
         modes = self.get_profile_fan_modes()
         modes[norm] = m
         self.settings.set("profile_fan_modes", modes)
@@ -1269,7 +1214,7 @@ class CpuThermalUndervoltMixin:
         p_title = self.get_profile_info(norm).get("short_title", norm)
         m_labels = {
             "auto": "Automático (EC)",
-            "max": "Turbo Máximo (~5500 RPM)",
+            "max": "Turbo Máximo",
             "cool": "Mais Frio",
             "curve": "Curva Customizada",
         }
@@ -1305,17 +1250,16 @@ class CpuThermalUndervoltMixin:
             or self.settings.get("custom_fan_curve_enabled", False)
             or getattr(self, "_fan_override_applied_by_app", False)
         )
-        ec_turbo_on = bool(
-            self.paths.fan_mode
-            and os.path.exists(self.paths.fan_mode)
-            and self._read_file_int(self.paths.fan_mode, default=0) == 3
+        fs_turbo_on = bool(
+            getattr(self, "_fan_fullspeed_path", None)
+            and self._read_fan_fullspeed_state() == 1
         )
         self.settings.update_many({
             "manual_fan_enabled": False,
             "custom_fan_curve_enabled": False,
             "cooling_preset": "auto",
         })
-        if had_override or ec_turbo_on:
+        if had_override or fs_turbo_on:
             self._write_fan_speed_pct(None, 40.0, force=True, allow_elevation=allow_elevation)
         return True, "Ventilação em modo Automático (EC)."
 
@@ -1325,14 +1269,9 @@ class CpuThermalUndervoltMixin:
         Desacoplado do perfil de desempenho: Silencioso, Equilibrado, Desempenho e Max-Power
         reportam 'auto' (EC Automático) salvo quando Turbo, curva ou alvos térmicos estiverem ativos.
         """
-        # 1. Verdade direta do hardware (sincronização com mudanças externas via terminal/BIOS)
-        if self.paths.fan_mode and os.path.exists(self.paths.fan_mode):
-            cur_fm = self._read_file_int(self.paths.fan_mode, default=-1)
-            if cur_fm == 3:
-                return "max"
-        fs_path = getattr(self, "_fan_fullspeed_path", None)
-        if fs_path and os.path.exists(fs_path):
-            if self._read_file_int(fs_path, default=0) == 1:
+        # 1. Verdade direta do hardware (com cache automático se fan_fullspeed bloquear no EC)
+        if getattr(self, "_fan_fullspeed_path", None):
+            if self._read_fan_fullspeed_state() == 1:
                 return "max"
 
         # 2. Estado de override ativo no app
@@ -1366,7 +1305,7 @@ class CpuThermalUndervoltMixin:
         """
         Aplica um modo de ventilação real SEM trocar o perfil de desempenho do usuário.
         - 'auto': restaura controle inteligente automático do EC no perfil atual.
-        - 'max': ativa Turbo Máximo (~5500 RPM) via EC VPC2004/PWM/fan_fullspeed no perfil atual.
+        - 'max': ativa Turbo Máximo via PWM contínuo ou fan_fullspeed (legion/legion_laptop) no perfil atual.
         - 'cool': aplica curva proativa (PWM contínuo) ou alvos térmicos WMI mínimos.
         - 'quiet': aplica curva silenciosa (PWM contínuo) ou devolve controle ao EC sem forçar perfil.
         """
@@ -1396,16 +1335,20 @@ class CpuThermalUndervoltMixin:
                 ok, msg = self.set_manual_fan_speed(True, 100, allow_elevation=allow_elevation)
                 if ok:
                     self.settings.set("cooling_preset", "max")
-                    msg = "Turbo Máximo ativo (~5500 RPM no EC) — perfil de desempenho mantido."
+                    if self.has_binary_fan_boost():
+                        msg = (
+                            "Turbo Máximo ativo via fan_fullspeed (modo Custom ativado; perfil anterior será restaurado ao desligar)."
+                            if self.settings.get("pre_turbo_platform_profile")
+                            else "Turbo Máximo ativo via fan_fullspeed — perfil de desempenho mantido."
+                        )
+                    else:
+                        msg = "Turbo Máximo ativo (100% PWM) — perfil de desempenho mantido."
                 return ok, msg
-            if self.features.platform_profile and self.features.max_power_profile:
-                ok, msg = self.set_platform_profile(
-                    "max-power", allow_elevation=allow_elevation, preserve_fan_override=True
-                )
-                if ok:
-                    self.settings.set("cooling_preset", "max")
-                return ok, msg
-            return False, "Turbo Máximo indisponível neste dispositivo."
+            return (
+                False,
+                "Turbo Máximo indisponível: requer o nó fan_fullspeed do driver legion_laptop "
+                "(LenovoLegionLinux). O fan_mode=2 do ideapad_acpi é apenas limpeza de poeira.",
+            )
 
         if pid == "quiet":
             self.settings.set("manual_fan_enabled", False)

@@ -1,0 +1,43 @@
+# Maintainer: Arthur (Patopatetico2-lab) <https://github.com/Patopatetico2-lab>
+pkgname=ducksvantage
+pkgver=2.6.0
+pkgrel=1
+pkgdesc="Universal Lenovo Vantage replacement for Linux (Legion, LOQ, IdeaPad Gaming, IdeaPad, Yoga & ThinkPad)"
+arch=('any')
+url="https://github.com/Patopatetico2-lab/DucksVantage"
+license=('MIT')
+depends=('python' 'python-pyqt6' 'python-psutil' 'python-dbus')
+optdepends=(
+    'python-pynvml: Low-latency NVIDIA GPU telemetry'
+    'ryzenadj: AMD Ryzen TDP control fallback'
+)
+install=ducksvantage.install
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('7fa815f7a8020c79fe3ee14a1cd63437a585380895f9f06d3632df59c58e8da8')
+
+package() {
+    cd "$srcdir/DucksVantage-$pkgver"
+
+    install -dm755 "$pkgdir/opt/ducksvantage"
+    cp -r main.py ui_main.py test_backend.py setup_udev.sh uninstall.sh styles.qss core ui assets plasmoid "$pkgdir/opt/ducksvantage/"
+    install -dm755 "$pkgdir/opt/ducksvantage/packaging/debian"
+    install -Dm644 packaging/99-ducksvantage.rules packaging/ducksvantage.desktop packaging/ducksvantage.install packaging/ducksvantage.spec packaging/PKGBUILD "$pkgdir/opt/ducksvantage/packaging/"
+    install -Dm755 packaging/build_deb.sh packaging/build_rpm.sh packaging/build_appimage.sh "$pkgdir/opt/ducksvantage/packaging/"
+    install -Dm644 packaging/debian/control.in "$pkgdir/opt/ducksvantage/packaging/debian/"
+    install -Dm755 packaging/debian/postinst packaging/debian/postrm "$pkgdir/opt/ducksvantage/packaging/debian/"
+    find "$pkgdir/opt/ducksvantage" -name "__pycache__" -prune -exec rm -rf {} +
+    find "$pkgdir/opt/ducksvantage" -name "*.pyc" -delete
+
+    install -dm755 "$pkgdir/usr/bin"
+    cat << 'EOF' > "$pkgdir/usr/bin/ducksvantage"
+#!/usr/bin/env bash
+cd /opt/ducksvantage
+exec python3 /opt/ducksvantage/main.py "$@"
+EOF
+    chmod 0755 "$pkgdir/usr/bin/ducksvantage"
+
+    install -Dm644 "assets/app_icon.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/ducksvantage.svg"
+    install -Dm644 "packaging/ducksvantage.desktop" "$pkgdir/usr/share/applications/ducksvantage.desktop"
+    install -Dm644 "packaging/99-ducksvantage.rules" "$pkgdir/etc/udev/rules.d/99-ducksvantage.rules"
+    install -Dm644 "LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
