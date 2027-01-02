@@ -493,9 +493,34 @@ class HardwareBackend(
                 self.paths.ideapad_dir = vdir
                 break
 
-        extra_acpi_dirs = [d for d in (self.paths.ideapad_dir, "/sys/devices/platform/PNP0C09:00", "/sys/devices/platform/thinkpad_acpi") if d and os.path.isdir(d)]
-        extra_acpi_dirs.extend(sorted(glob.glob("/sys/bus/platform/drivers/legion/*")))
-        extra_acpi_dirs.extend(sorted(glob.glob("/sys/bus/platform/drivers/legion_laptop/*")))
+        extra_acpi_dirs = [
+            d
+            for d in (
+                self.paths.ideapad_dir,
+                "/sys/devices/platform/PNP0C09:00",
+                "/sys/devices/platform/thinkpad_acpi",
+            )
+            if d and os.path.isdir(d)
+        ]
+        # Prefere o módulo mínimo próprio ducksvantage_fan (sem conflito com lenovo_wmi_*)
+        # antes de cair em legion / legion_laptop (LenovoLegionLinux).
+        fan_fs_dirs = []
+        fan_fs_dirs.extend(sorted(glob.glob("/sys/bus/platform/drivers/ducksvantage_fan/*")))
+        if os.path.isdir("/sys/devices/platform/ducksvantage_fan"):
+            fan_fs_dirs.append("/sys/devices/platform/ducksvantage_fan")
+        legion_dirs = sorted(glob.glob("/sys/bus/platform/drivers/legion/*")) + sorted(
+            glob.glob("/sys/bus/platform/drivers/legion_laptop/*")
+        )
+        fan_fs_dirs.extend(legion_dirs)
+        extra_acpi_dirs.extend(legion_dirs)
+
+        for fs_dir in fan_fs_dirs:
+            if not self._fan_fullspeed_path:
+                for fs_name in ("fan_fullspeed", "full_fan_speed"):
+                    fs_p = os.path.join(fs_dir, fs_name)
+                    if os.path.exists(fs_p):
+                        self._fan_fullspeed_path = fs_p
+                        break
 
         for idir in extra_acpi_dirs:
             if not self.paths.conservation_mode:
@@ -597,14 +622,17 @@ class HardwareBackend(
 
         # 4.1 Lenovo WMI Other Firmware Attributes (CPU/GPU Temp Limits, AC Offset, PPT, cTGP)
         self.features.wmi_custom_power = False
+        self.features.wmi_cpu_temp = False
+        self.features.wmi_gpu_temp = False
+        self.features.wmi_gpu_ac_offset = False
         for wmi_cand in sorted(glob.glob("/sys/class/firmware-attributes/lenovo-wmi-other-*/attributes")):
             if os.path.isdir(wmi_cand):
                 self.paths.lenovo_wmi_attr_dir = wmi_cand
-                self.features.wmi_cpu_temp = os.path.exists(os.path.join(wmi_cand, "cpu_temp", "current_value"))
-                self.features.wmi_gpu_temp = os.path.exists(os.path.join(wmi_cand, "gpu_temp", "current_value"))
-                self.features.wmi_gpu_ac_offset = os.path.exists(os.path.join(wmi_cand, "gpu_nv_ac_offset", "current_value"))
+                self.features.wmi_cpu_temp = self._is_sysfs_attr_readable(os.path.join(wmi_cand, "cpu_temp", "current_value"))
+                self.features.wmi_gpu_temp = self._is_sysfs_attr_readable(os.path.join(wmi_cand, "gpu_temp", "current_value"))
+                self.features.wmi_gpu_ac_offset = self._is_sysfs_attr_readable(os.path.join(wmi_cand, "gpu_nv_ac_offset", "current_value"))
                 self.features.wmi_custom_power = any(
-                    os.path.exists(os.path.join(wmi_cand, k, "current_value"))
+                    self._is_sysfs_attr_readable(os.path.join(wmi_cand, k, "current_value"))
                     for k in ("gpu_nv_ctgp", "gpu_nv_ppab", "gpu_nv_cpu_boost", "ppt_cpu_cl", "ppt_pl1_spl", "ppt_pl2_sppt")
                 )
                 break
@@ -1578,6 +1606,18 @@ class HardwareBackend(
         if prev_norm in ("low-power", "balanced", "performance"):
             self._sync_power_profiles_daemon(prev_norm)
         return prev_norm
+
+    @staticmethod
+    def _is_sysfs_attr_readable(path: str) -> bool:
+        """Retorna True se o nó existir e puder ser lido sem OSError (ex.: EINVAL no lenovo-wmi-other)."""
+        if not path or not os.path.exists(path):
+            return False
+        try:
+            with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                f.read(64)
+            return True
+        except OSError:
+            return False
 
     def _read_fan_fullspeed_state(self, allow_slow_read: bool = False) -> int:
         """Lê fan_fullspeed com cache automático quando o driver EC/WMI bloqueia (>= 50 ms)."""

@@ -930,7 +930,7 @@ class CpuThermalUndervoltMixin:
         if not self.has_continuous_fan_control() and not getattr(self, "_fan_fullspeed_path", None):
             return (
                 False,
-                "Turbo Máximo indisponível: o nó fan_fullspeed (driver legion_laptop / LenovoLegionLinux) "
+                "Turbo Máximo indisponível: o nó fan_fullspeed (módulo ducksvantage-fan-dkms ou legion_laptop / LenovoLegionLinux) "
                 "não foi detectado. O fan_mode=2 do ideapad_acpi é modo de limpeza de poeira e não é usado.",
             )
 
@@ -1203,8 +1203,8 @@ class CpuThermalUndervoltMixin:
         if m == "max" and not self.features.fan_control:
             return (
                 False,
-                "Turbo Máximo indisponível: requer o nó fan_fullspeed do driver legion_laptop "
-                "(LenovoLegionLinux). O fan_mode=2 do ideapad_acpi é apenas limpeza de poeira.",
+                "Turbo Máximo indisponível: requer o nó fan_fullspeed (módulo ducksvantage-fan-dkms ou legion_laptop / "
+                "LenovoLegionLinux). O fan_mode=2 do ideapad_acpi é apenas limpeza de poeira.",
             )
 
         modes = self.get_profile_fan_modes()
@@ -1346,8 +1346,8 @@ class CpuThermalUndervoltMixin:
                 return ok, msg
             return (
                 False,
-                "Turbo Máximo indisponível: requer o nó fan_fullspeed do driver legion_laptop "
-                "(LenovoLegionLinux). O fan_mode=2 do ideapad_acpi é apenas limpeza de poeira.",
+                "Turbo Máximo indisponível: requer o nó fan_fullspeed (módulo ducksvantage-fan-dkms ou legion_laptop / "
+                "LenovoLegionLinux). O fan_mode=2 do ideapad_acpi é apenas limpeza de poeira.",
             )
 
         if pid == "quiet":

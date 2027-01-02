@@ -307,7 +307,7 @@ class PerformanceTab(QWidget):
         fan_ctrl_layout.addLayout(quick_cool_row)
 
         self.lbl_turbo_unavailable_hint = QLabel(
-            "Turbo Máximo indisponível: o nó fan_fullspeed (driver legion_laptop / LenovoLegionLinux) "
+            "Turbo Máximo indisponível: o nó fan_fullspeed (módulo ducksvantage-fan-dkms ou legion_laptop / LenovoLegionLinux) "
             "não foi detectado neste sistema. O fan_mode=2 do ideapad_acpi é modo de limpeza de poeira "
             "(pulsa e para) e não é usado."
         )
@@ -452,7 +452,7 @@ class PerformanceTab(QWidget):
         hint_text = (
             "Proteção térmica automática ativa acima de 78°C."
             if has_cont_fan
-            else "Dica: Forçar Turbo ativa o nó fan_fullspeed (legion_laptop) mantendo seu perfil de desempenho atual intacto."
+            else "Dica: Forçar Turbo ativa o nó fan_fullspeed (ducksvantage-fan-dkms / legion_laptop) mantendo seu perfil de desempenho atual intacto."
         )
         self.lbl_manual_fan_hint = QLabel(hint_text)
         self.lbl_manual_fan_hint.setWordWrap(True)
@@ -931,7 +931,7 @@ class PerformanceTab(QWidget):
                 max_btn.setToolTip("Força rotação máxima via fan_fullspeed/PWM no perfil atual sem trocar o perfil")
             else:
                 max_btn.setToolTip(
-                    "Indisponível: requer fan_fullspeed do driver legion_laptop (LenovoLegionLinux). "
+                    "Indisponível: requer fan_fullspeed (ducksvantage-fan-dkms ou legion_laptop / LenovoLegionLinux). "
                     "O fan_mode=2 do ideapad_acpi é limpeza de poeira e não é usado."
                 )
         if hasattr(self, "lbl_turbo_unavailable_hint"):

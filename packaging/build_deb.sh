@@ -29,7 +29,7 @@ mkdir -p \
     "$STAGE/usr/share/icons/hicolor/scalable/apps" \
     "$STAGE/etc/udev/rules.d"
 
-cp -r main.py ui_main.py test_backend.py setup_udev.sh uninstall.sh styles.qss core ui assets packaging plasmoid "$STAGE/opt/ducksvantage/"
+cp -r main.py ui_main.py test_backend.py setup_udev.sh uninstall.sh styles.qss core ui assets kernel packaging plasmoid "$STAGE/opt/ducksvantage/"
 find "$STAGE/opt/ducksvantage" -name "__pycache__" -prune -exec rm -rf {} +
 find "$STAGE/opt/ducksvantage" -name "*.pyc" -delete
 chmod -R a+rX "$STAGE/opt/ducksvantage"

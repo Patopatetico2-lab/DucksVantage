@@ -23,7 +23,7 @@ and non-intrusive OSD notifications.
 
 %install
 mkdir -p %{buildroot}/opt/ducksvantage
-cp -r main.py ui_main.py test_backend.py styles.qss setup_udev.sh uninstall.sh core ui assets packaging plasmoid %{buildroot}/opt/ducksvantage/
+cp -r main.py ui_main.py test_backend.py styles.qss setup_udev.sh uninstall.sh core ui assets kernel packaging plasmoid %{buildroot}/opt/ducksvantage/
 find %{buildroot}/opt/ducksvantage -name "__pycache__" -prune -exec rm -rf {} +
 find %{buildroot}/opt/ducksvantage -name "*.pyc" -delete
 
@@ -65,7 +65,7 @@ chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/touchpad 2>/dev/null || :
 chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/fan_mode 2>/dev/null || :
 chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/lcd_overdrive 2>/dev/null || :
 chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/gpu_mode 2>/dev/null || :
-chmod 0666 /sys/bus/platform/drivers/legion/*/fan_fullspeed /sys/bus/platform/drivers/legion/*/full_fan_speed /sys/bus/platform/drivers/legion_laptop/*/fan_fullspeed /sys/bus/platform/drivers/legion_laptop/*/full_fan_speed 2>/dev/null || :
+chmod 0666 /sys/bus/platform/drivers/ducksvantage_fan/*/fan_fullspeed /sys/devices/platform/ducksvantage_fan/fan_fullspeed /sys/bus/platform/drivers/legion/*/fan_fullspeed /sys/bus/platform/drivers/legion/*/full_fan_speed /sys/bus/platform/drivers/legion_laptop/*/fan_fullspeed /sys/bus/platform/drivers/legion_laptop/*/full_fan_speed 2>/dev/null || :
 chmod 0666 /sys/class/leds/*kbd_backlight*/brightness 2>/dev/null || :
 chmod 0666 /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null || :
 chmod 0666 /sys/devices/system/cpu/cpufreq/boost 2>/dev/null || :

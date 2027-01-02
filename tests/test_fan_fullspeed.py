@@ -175,8 +175,20 @@ class TestFanFullspeed(unittest.TestCase):
             pkg_rules = fh.read()
 
         for text in (pkg_rules, UDEV_RULE_CONTENT):
+            self.assertIn("/sys/bus/platform/drivers/ducksvantage_fan/*/fan_fullspeed", text)
+            self.assertIn("/sys/devices/platform/ducksvantage_fan/fan_fullspeed", text)
             self.assertIn("/sys/bus/platform/drivers/legion/*/fan_fullspeed", text)
             self.assertIn("/sys/bus/platform/drivers/legion_laptop/*/fan_fullspeed", text)
+
+        install_path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "packaging",
+            "ducksvantage.install",
+        )
+        with open(install_path, encoding="utf-8") as fh:
+            install_script = fh.read()
+        self.assertIn("/sys/bus/platform/drivers/ducksvantage_fan/*/fan_fullspeed", install_script)
+        self.assertIn("/sys/devices/platform/ducksvantage_fan/fan_fullspeed", install_script)
 
         with patch("core.permissions.shutil.which", return_value="/usr/bin/pkexec"), \
              patch("core.permissions.subprocess.run") as mock_run:
@@ -185,6 +197,7 @@ class TestFanFullspeed(unittest.TestCase):
             ok, _ = PermissionsManager.install_udev_rules()
         self.assertTrue(ok)
         called_cmd = " ".join(str(a) for a in mock_run.call_args[0][0])
+        self.assertIn("/sys/bus/platform/drivers/ducksvantage_fan/*/fan_fullspeed", called_cmd)
         self.assertIn("/sys/bus/platform/drivers/legion/*/fan_fullspeed", called_cmd)
         self.assertIn("/sys/bus/platform/drivers/legion_laptop/*/fan_fullspeed", called_cmd)
 
@@ -379,6 +392,7 @@ class TestFanFullspeed(unittest.TestCase):
             with open(os.path.join(root, rel), encoding="utf-8") as fh:
                 content = fh.read()
             self.assertIn("camera_power", content, f"{rel} sem camera_power")
+            self.assertIn("/sys/bus/platform/drivers/ducksvantage_fan/*/fan_fullspeed", content, f"{rel} sem ducksvantage_fan/*/fan_fullspeed")
             self.assertIn("/sys/bus/platform/drivers/legion/*/fan_fullspeed", content, f"{rel} sem legion/*/fan_fullspeed")
             self.assertNotIn('chmod 0666 "/dev/', content, f"{rel} ainda faz chmod 0666 em /dev/")
             self.assertNotIn("chmod 0666 /dev/hidraw", content, f"{rel} ainda faz chmod 0666 em /dev/hidraw")
@@ -424,6 +438,121 @@ class TestFanFullspeed(unittest.TestCase):
                             dups.append(k.value)
                         seen.add(k.value)
         self.assertEqual(dups, [])
+
+    def test_prefers_ducksvantage_fan_driver_over_legion_and_never_touches_fan_mode(self):
+        """Prefere ducksvantage_fan sobre legion/*/fan_fullspeed, usa custom/restaura e nunca escreve fan_mode."""
+        with tempfile.TemporaryDirectory() as td:
+            dv_dev = os.path.join(td, "ducksvantage_fan", "ducksvantage_fan")
+            legion_dev = os.path.join(td, "legion", "legion")
+            vpc_dev = os.path.join(td, "ideapad_acpi", "VPC2004:00")
+            pp_dir = os.path.join(td, "sys", "class", "platform-profile", "platform-profile-0")
+            os.makedirs(dv_dev)
+            os.makedirs(legion_dev)
+            os.makedirs(vpc_dev)
+            os.makedirs(pp_dir)
+
+            dv_fs = os.path.join(dv_dev, "fan_fullspeed")
+            legion_fs = os.path.join(legion_dev, "fan_fullspeed")
+            fm_path = os.path.join(vpc_dev, "fan_mode")
+            pp_path = os.path.join(pp_dir, "profile")
+            pp_choices = os.path.join(pp_dir, "choices")
+            for p, content in (
+                (dv_fs, "0\n"),
+                (legion_fs, "0\n"),
+                (fm_path, "133\n"),
+                (pp_path, "balanced\n"),
+                (pp_choices, "low-power balanced performance max-power custom\n"),
+            ):
+                with open(p, "w", encoding="utf-8") as fh:
+                    fh.write(content)
+
+            self.backend._fan_fullspeed_path = None
+            self.backend.paths.fan_mode = None
+            self.backend.paths.ideapad_dir = None
+            self.backend.paths.hwmon_pwm1 = None
+            self.backend._hwmon_pwm_nodes = []
+            self.backend._hwmon_fan_targets = []
+
+            def fake_glob(pattern):
+                if pattern == "/sys/bus/platform/drivers/ducksvantage_fan/*":
+                    return [dv_dev]
+                if pattern == "/sys/bus/platform/drivers/legion/*":
+                    return [legion_dev]
+                if pattern == "/sys/bus/platform/drivers/ideapad_acpi/VPC*":
+                    return [vpc_dev]
+                return []
+
+            with patch("core.backend.glob.glob", side_effect=fake_glob), \
+                 patch.object(self.backend, "_scan_hwmon", return_value=None):
+                self.backend.scan_hardware()
+
+            self.assertEqual(self.backend._fan_fullspeed_path, dv_fs)
+            self.assertTrue(self.backend.features.fan_control)
+
+            self.backend.features.platform_profile = True
+            self.backend.paths.platform_profile = pp_path
+            self.backend.paths.platform_profile_choices = pp_choices
+            self.backend._platform_profile_paths = [pp_path]
+            self.backend._last_profile_by_path = {pp_path: "balanced"}
+
+            with patch.object(self.backend, "_sync_cpu_epp_for_profile", return_value=True), \
+                 patch.object(self.backend, "_sync_power_profiles_daemon", return_value=True):
+                ok_on, _ = self.backend.apply_cooling_preset("max", allow_elevation=False)
+                self.assertTrue(ok_on)
+                with open(pp_path, encoding="utf-8") as fh:
+                    self.assertEqual(fh.read().strip(), "custom")
+                with open(dv_fs, encoding="utf-8") as fh:
+                    self.assertEqual(fh.read().strip(), "1")
+                with open(legion_fs, encoding="utf-8") as fh:
+                    self.assertEqual(fh.read().strip(), "0")
+                with open(fm_path, encoding="utf-8") as fh:
+                    self.assertEqual(fh.read().strip(), "133")
+
+                ok_off, _ = self.backend.apply_cooling_preset("auto", allow_elevation=False)
+                self.assertTrue(ok_off)
+                with open(dv_fs, encoding="utf-8") as fh:
+                    self.assertEqual(fh.read().strip(), "0")
+                with open(pp_path, encoding="utf-8") as fh:
+                    self.assertEqual(fh.read().strip(), "balanced")
+                with open(fm_path, encoding="utf-8") as fh:
+                    self.assertEqual(fh.read().strip(), "133")
+
+    def test_wmi_other_einval_attributes_are_gated_cleanly(self):
+        """Atributos lenovo-wmi-other que retornam EINVAL na leitura são desativados na detecção."""
+        import errno
+
+        with tempfile.TemporaryDirectory() as td:
+            attrs_dir = os.path.join(td, "lenovo-wmi-other-0", "attributes")
+            cpu_cur = os.path.join(attrs_dir, "cpu_temp", "current_value")
+            gpu_cur = os.path.join(attrs_dir, "gpu_temp", "current_value")
+            os.makedirs(os.path.dirname(cpu_cur))
+            os.makedirs(os.path.dirname(gpu_cur))
+            with open(cpu_cur, "w", encoding="utf-8") as fh:
+                fh.write("94\n")
+            with open(gpu_cur, "w", encoding="utf-8") as fh:
+                fh.write("87\n")
+
+            orig_open = open
+
+            def fake_open(path, *args, **kwargs):
+                if path in (cpu_cur, gpu_cur):
+                    raise OSError(errno.EINVAL, "Invalid argument")
+                return orig_open(path, *args, **kwargs)
+
+            def fake_glob(pattern):
+                if pattern == "/sys/class/firmware-attributes/lenovo-wmi-other-*/attributes":
+                    return [attrs_dir]
+                return []
+
+            with patch("core.backend.glob.glob", side_effect=fake_glob), \
+                 patch("builtins.open", side_effect=fake_open), \
+                 patch.object(self.backend, "_scan_hwmon", return_value=None):
+                self.backend.scan_hardware()
+
+            self.assertFalse(self.backend.features.wmi_cpu_temp)
+            self.assertFalse(self.backend.features.wmi_gpu_temp)
+            self.assertFalse(self.backend.features.wmi_gpu_ac_offset)
+            self.assertFalse(self.backend.features.wmi_custom_power)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,16 @@
+post_install() {
+    if command -v udevadm >/dev/null 2>&1; then
+        udevadm control --reload-rules 2>/dev/null || true
+        udevadm trigger --subsystem-match=platform 2>/dev/null || true
+    fi
+    modprobe ducksvantage_fan 2>/dev/null || true
+    chmod 0666 /sys/bus/platform/drivers/ducksvantage_fan/*/fan_fullspeed /sys/devices/platform/ducksvantage_fan/fan_fullspeed 2>/dev/null || true
+}
+
+post_upgrade() {
+    post_install
+}
+
+pre_remove() {
+    modprobe -r ducksvantage_fan 2>/dev/null || true
+}

@@ -1,28 +1,31 @@
 # Maintainer: Arthur (Patopatetico2-lab) <https://github.com/Patopatetico2-lab>
-pkgname=ducksvantage
+pkgbase=ducksvantage
+pkgname=('ducksvantage' 'ducksvantage-fan-dkms')
 pkgver=2.7.0
 pkgrel=1
-pkgdesc="Universal Lenovo Vantage replacement for Linux (Legion, LOQ, IdeaPad Gaming, IdeaPad, Yoga & ThinkPad)"
 arch=('any')
 url="https://github.com/Patopatetico2-lab/DucksVantage"
-license=('MIT')
-depends=('python' 'python-pyqt6' 'python-psutil' 'python-dbus')
-optdepends=(
-    'python-pynvml: Low-latency NVIDIA GPU telemetry'
-    'ryzenadj: AMD Ryzen TDP control fallback'
-    'lenovolegionlinux-dkms: Real max fan speed (fan_fullspeed) on supported Legion/LOQ models'
-)
-install=ducksvantage.install
-source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+source=("$pkgbase-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('7bbd5a80277c1e813fd0419ea7c8975585e31beed488f83ff37f09a2d1723e5a')
 
-package() {
+package_ducksvantage() {
+    pkgdesc="Universal Lenovo Vantage replacement for Linux (Legion, LOQ, IdeaPad Gaming, IdeaPad, Yoga & ThinkPad)"
+    license=('MIT')
+    depends=('python' 'python-pyqt6' 'python-psutil' 'python-dbus')
+    optdepends=(
+        'ducksvantage-fan-dkms: Minimal Lenovo WMI full fan speed bridge (no conflict with lenovo_wmi_other)'
+        'python-pynvml: Low-latency NVIDIA GPU telemetry'
+        'ryzenadj: AMD Ryzen TDP control fallback'
+        'lenovolegionlinux-dkms: Alternative full fan speed driver on supported Legion/LOQ models'
+    )
+    install=ducksvantage.install
+
     cd "$srcdir/DucksVantage-$pkgver"
 
     install -dm755 "$pkgdir/opt/ducksvantage"
-    cp -r main.py ui_main.py test_backend.py setup_udev.sh uninstall.sh styles.qss core ui assets plasmoid "$pkgdir/opt/ducksvantage/"
+    cp -r main.py ui_main.py test_backend.py setup_udev.sh uninstall.sh styles.qss core ui assets kernel plasmoid "$pkgdir/opt/ducksvantage/"
     install -dm755 "$pkgdir/opt/ducksvantage/packaging/debian"
-    install -Dm644 packaging/99-ducksvantage.rules packaging/ducksvantage.desktop packaging/ducksvantage.install packaging/ducksvantage.spec packaging/PKGBUILD "$pkgdir/opt/ducksvantage/packaging/"
+    install -Dm644 packaging/99-ducksvantage.rules packaging/ducksvantage.desktop packaging/ducksvantage.install packaging/ducksvantage-fan-dkms.install packaging/ducksvantage.spec packaging/PKGBUILD "$pkgdir/opt/ducksvantage/packaging/"
     install -Dm755 packaging/build_deb.sh packaging/build_rpm.sh packaging/build_appimage.sh "$pkgdir/opt/ducksvantage/packaging/"
     install -Dm644 packaging/debian/control.in "$pkgdir/opt/ducksvantage/packaging/debian/"
     install -Dm755 packaging/debian/postinst packaging/debian/postrm "$pkgdir/opt/ducksvantage/packaging/debian/"
@@ -40,5 +43,17 @@ EOF
     install -Dm644 "assets/app_icon.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/ducksvantage.svg"
     install -Dm644 "packaging/ducksvantage.desktop" "$pkgdir/usr/share/applications/ducksvantage.desktop"
     install -Dm644 "packaging/99-ducksvantage.rules" "$pkgdir/etc/udev/rules.d/99-ducksvantage.rules"
-    install -Dm644 "LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 "LICENSE" "$pkgdir/usr/share/licenses/ducksvantage/LICENSE"
+}
+
+package_ducksvantage-fan-dkms() {
+    pkgdesc="Minimal Lenovo WMI full fan speed DKMS module for DucksVantage"
+    license=('GPL-2.0-only')
+    depends=('dkms')
+    install=ducksvantage-fan-dkms.install
+
+    cd "$srcdir/DucksVantage-$pkgver/kernel/ducksvantage-fan"
+    install -dm755 "$pkgdir/usr/src/ducksvantage-fan-$pkgver"
+    install -Dm644 ducksvantage_fan.c Makefile dkms.conf LICENSE "$pkgdir/usr/src/ducksvantage-fan-$pkgver/"
+    install -Dm644 ducksvantage-fan.conf "$pkgdir/etc/modules-load.d/ducksvantage-fan.conf"
 }

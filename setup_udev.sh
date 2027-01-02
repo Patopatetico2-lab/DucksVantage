@@ -90,7 +90,7 @@ if [ "$EUID" -eq 0 ]; then
     chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/fan_mode 2>/dev/null || true
     chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/lcd_overdrive 2>/dev/null || true
     chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/gpu_mode 2>/dev/null || true
-    chmod 0666 /sys/bus/platform/drivers/legion/*/fan_fullspeed /sys/bus/platform/drivers/legion/*/full_fan_speed /sys/bus/platform/drivers/legion_laptop/*/fan_fullspeed /sys/bus/platform/drivers/legion_laptop/*/full_fan_speed 2>/dev/null || true
+    chmod 0666 /sys/bus/platform/drivers/ducksvantage_fan/*/fan_fullspeed /sys/devices/platform/ducksvantage_fan/fan_fullspeed /sys/bus/platform/drivers/legion/*/fan_fullspeed /sys/bus/platform/drivers/legion/*/full_fan_speed /sys/bus/platform/drivers/legion_laptop/*/fan_fullspeed /sys/bus/platform/drivers/legion_laptop/*/full_fan_speed 2>/dev/null || true
     chmod 0666 /sys/class/power_supply/BAT*/charge_types /sys/class/power_supply/BAT*/charge_control_start_threshold /sys/class/power_supply/BAT*/charge_control_end_threshold 2>/dev/null || true
     chmod 0666 /sys/class/leds/*kbd_backlight*/brightness 2>/dev/null || true
     chmod 0666 /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null || true

@@ -12,8 +12,8 @@ SUBSYSTEM=="acpi", ACTION=="add|change", TEST=="/sys/firmware/acpi/platform_prof
 # 2. Driver ideapad_acpi / ideapad_laptop (Conservação ~80%, Rapid Charge, Fn-Lock, USB, Touchpad, Fan Mode, Overdrive, GPU Mode)
 SUBSYSTEM=="platform", KERNEL=="VPC*", ACTION=="add|change", RUN+="/bin/sh -c 'chmod 0666 /sys/bus/platform/drivers/ideapad_acpi/VPC*/conservation_mode /sys/bus/platform/drivers/ideapad_acpi/VPC*/rapid_charge /sys/bus/platform/drivers/ideapad_acpi/VPC*/fn_lock /sys/bus/platform/drivers/ideapad_acpi/VPC*/usb_charging /sys/bus/platform/drivers/ideapad_acpi/VPC*/camera_power /sys/bus/platform/drivers/ideapad_acpi/VPC*/touchpad /sys/bus/platform/drivers/ideapad_acpi/VPC*/fan_mode /sys/bus/platform/drivers/ideapad_acpi/VPC*/lcd_overdrive /sys/bus/platform/drivers/ideapad_acpi/VPC*/gpu_mode 2>/dev/null || true'"
 
-# 2b. Driver LenovoLegionLinux (legion / legion_laptop) — Velocidade Máxima Real (fan_fullspeed)
-SUBSYSTEM=="platform", ACTION=="add|change", RUN+="/bin/sh -c 'chmod 0666 /sys/bus/platform/drivers/legion/*/fan_fullspeed /sys/bus/platform/drivers/legion/*/full_fan_speed /sys/bus/platform/drivers/legion_laptop/*/fan_fullspeed /sys/bus/platform/drivers/legion_laptop/*/full_fan_speed 2>/dev/null || true'"
+# 2b. Módulo mínimo ducksvantage_fan / LenovoLegionLinux (legion / legion_laptop) — Velocidade Máxima Real (fan_fullspeed)
+SUBSYSTEM=="platform", ACTION=="add|change", RUN+="/bin/sh -c 'chmod 0666 /sys/bus/platform/drivers/ducksvantage_fan/*/fan_fullspeed /sys/devices/platform/ducksvantage_fan/fan_fullspeed /sys/bus/platform/drivers/legion/*/fan_fullspeed /sys/bus/platform/drivers/legion/*/full_fan_speed /sys/bus/platform/drivers/legion_laptop/*/fan_fullspeed /sys/bus/platform/drivers/legion_laptop/*/full_fan_speed 2>/dev/null || true'"
 
 # 3. Retroiluminação do Teclado (LEDs platform::kbd_backlight)
 SUBSYSTEM=="leds", KERNEL=="*kbd_backlight*", ACTION=="add|change", RUN+="/bin/chmod 0666 /sys/class/leds/%k/brightness"

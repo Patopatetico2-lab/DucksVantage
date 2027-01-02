@@ -1,19 +1,26 @@
 pkgbase = ducksvantage
-	pkgdesc = Universal Lenovo Vantage replacement for Linux (Legion, LOQ, IdeaPad Gaming, IdeaPad, Yoga & ThinkPad)
 	pkgver = 2.7.0
 	pkgrel = 1
 	url = https://github.com/Patopatetico2-lab/DucksVantage
-	install = ducksvantage.install
 	arch = any
+	source = ducksvantage-2.7.0.tar.gz::https://github.com/Patopatetico2-lab/DucksVantage/archive/refs/tags/v2.7.0.tar.gz
+	sha256sums = 7bbd5a80277c1e813fd0419ea7c8975585e31beed488f83ff37f09a2d1723e5a
+
+pkgname = ducksvantage
+	pkgdesc = Universal Lenovo Vantage replacement for Linux (Legion, LOQ, IdeaPad Gaming, IdeaPad, Yoga & ThinkPad)
+	install = ducksvantage.install
 	license = MIT
 	depends = python
 	depends = python-pyqt6
 	depends = python-psutil
 	depends = python-dbus
+	optdepends = ducksvantage-fan-dkms: Minimal Lenovo WMI full fan speed bridge (no conflict with lenovo_wmi_other)
 	optdepends = python-pynvml: Low-latency NVIDIA GPU telemetry
 	optdepends = ryzenadj: AMD Ryzen TDP control fallback
-	optdepends = lenovolegionlinux-dkms: Real max fan speed (fan_fullspeed) on supported Legion/LOQ models
-	source = ducksvantage-2.7.0.tar.gz::https://github.com/Patopatetico2-lab/DucksVantage/archive/refs/tags/v2.7.0.tar.gz
-	sha256sums = 7bbd5a80277c1e813fd0419ea7c8975585e31beed488f83ff37f09a2d1723e5a
+	optdepends = lenovolegionlinux-dkms: Alternative full fan speed driver on supported Legion/LOQ models
 
-pkgname = ducksvantage
+pkgname = ducksvantage-fan-dkms
+	pkgdesc = Minimal Lenovo WMI full fan speed DKMS module for DucksVantage
+	install = ducksvantage-fan-dkms.install
+	license = GPL-2.0-only
+	depends = dkms
