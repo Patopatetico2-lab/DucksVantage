@@ -178,7 +178,8 @@ class TestFanFullspeed(unittest.TestCase):
             self.assertIn("/sys/bus/platform/drivers/legion/*/fan_fullspeed", text)
             self.assertIn("/sys/bus/platform/drivers/legion_laptop/*/fan_fullspeed", text)
 
-        with patch("core.permissions.subprocess.run") as mock_run:
+        with patch("core.permissions.shutil.which", return_value="/usr/bin/pkexec"), \
+             patch("core.permissions.subprocess.run") as mock_run:
             mock_run.return_value.returncode = 0
             mock_run.return_value.stderr = ""
             ok, _ = PermissionsManager.install_udev_rules()

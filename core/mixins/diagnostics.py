@@ -1105,7 +1105,7 @@ class DiagnosticsHealthMixin(StorageCleanerMixin):
             has_gm = bool(shutil.which("gamemoderun"))
             has_mh = bool(shutil.which("mangohud"))
             has_gs = bool(shutil.which("gamescope"))
-            modeset_val = self._read_file_text("/sys/module/nvidia_drm/parameters/modeset").upper()
+            modeset_val = (self._read_file_text("/sys/module/nvidia_drm/parameters/modeset") or "").strip().upper()
             stack_tools = (
                 f"GameMode: {'OK' if has_gm else 'Não'} • "
                 f"MangoHud: {'OK' if has_mh else 'Não'} • "
