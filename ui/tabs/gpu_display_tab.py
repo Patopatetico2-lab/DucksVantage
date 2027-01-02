@@ -593,7 +593,7 @@ class GpuDisplayTab(QWidget):
         self.dock_lid_row = QWidget()
         dlid_l = QHBoxLayout(self.dock_lid_row)
         dlid_l.setContentsMargins(0, 0, 0, 0)
-        dlid_lbl = QLabel("Impedir suspensão ao fechar a tampa do notebook (Clamshell)")
+        dlid_lbl = QLabel("Manter ligado com a tampa fechada no monitor externo")
         dlid_lbl.setWordWrap(True)
         dlid_lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100}; font-size: 11px;")
         dlid_l.addWidget(dlid_lbl, stretch=1)
@@ -679,7 +679,7 @@ class GpuDisplayTab(QWidget):
         layout.addWidget(self.bios_card)
 
         self.basic_hint_card = BasicModeHintBar(
-            "Modo Básico ativo • Telemetria detalhada da GPU (P-State/VRAM/clocks), GPU MUX Switch, sliders Custom Lenovo, Clamshell/HDMI e ajustes BIOS/WMI disponíveis no Modo Avançado."
+            "Clocks, VRAM, GPU MUX e limites Custom disponíveis no Modo Avançado."
         )
         self.basic_hint_card.switch_advanced_requested.connect(self.switch_advanced_requested.emit)
         layout.addWidget(self.basic_hint_card)
@@ -759,7 +759,8 @@ class GpuDisplayTab(QWidget):
             self.lbl_gpu_util.setText(f"{gpu.utilization_percent}%")
             self.lbl_gpu_pstate.setText(f"Ativa • {gpu.pstate}")
         else:
-            self.gpu_state_badge.setText("REPOUSO ECONÔMICO (D3COLD)")
+            self.gpu_state_badge.setText("GPU EM REPOUSO (0W)")
+            self.gpu_state_badge.setToolTip("Economia máxima PCIe D3cold")
             self.gpu_state_badge.setColor(ThemeTokens.BG_CARD_HOVER, ThemeTokens.ACCENT_STEEL)
             self.gpu_basic_summary_lbl.setText(
                 "Placa dedicada em repouso econômico (0 W consumidos) — ela acorda automaticamente ao abrir jogos ou apps 3D."

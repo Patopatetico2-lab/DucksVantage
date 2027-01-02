@@ -7,10 +7,99 @@ from typing import Any, Dict, List, Optional, Tuple
 from core.qt_compat import (
     QWidget, QLabel, QFrame, QVBoxLayout, QHBoxLayout,
     QPushButton, QDialog, QLineEdit, QListWidget, QListWidgetItem,
-    QTimer, Qt, Signal, QColor, QPainter, QBrush, QPen, QFont
+    QComboBox, QMenu, QAbstractItemView, QObject, QEvent, QSizePolicy,
+    QTimer, Qt, Signal, QColor, QPainter, QBrush, QPen, QFont, QPalette
 )
 from ui.theme_tokens import ThemeTokens
 from core.i18n import tr
+
+
+def build_dark_palette() -> QPalette:
+    """Cria QPalette escura opaca alinhada ao tema atual (evita popups/menus transparentes no Breeze/Wayland)."""
+    pal = QPalette()
+    bg_app = QColor(ThemeTokens.BG_APP)
+    bg_card = QColor(ThemeTokens.BG_CARD)
+    bg_deep = QColor(ThemeTokens.BG_SURFACE_DEEP)
+    bg_act = QColor(ThemeTokens.BG_CARD_ACTIVE)
+    txt = QColor(ThemeTokens.TEXT_WHITE_100)
+    txt_muted = QColor(ThemeTokens.TEXT_LIGHT_GRAY)
+    accent = QColor(ThemeTokens.ACCENT_STEEL)
+
+    pal.setColor(QPalette.ColorRole.Window, bg_app)
+    pal.setColor(QPalette.ColorRole.WindowText, txt)
+    pal.setColor(QPalette.ColorRole.Base, bg_card)
+    pal.setColor(QPalette.ColorRole.AlternateBase, bg_deep)
+    pal.setColor(QPalette.ColorRole.ToolTipBase, QColor(ThemeTokens.BG_POPUP))
+    pal.setColor(QPalette.ColorRole.ToolTipText, txt)
+    pal.setColor(QPalette.ColorRole.Text, txt)
+    pal.setColor(QPalette.ColorRole.Button, bg_card)
+    pal.setColor(QPalette.ColorRole.ButtonText, txt)
+    pal.setColor(QPalette.ColorRole.BrightText, txt)
+    pal.setColor(QPalette.ColorRole.Highlight, bg_act)
+    pal.setColor(QPalette.ColorRole.HighlightedText, txt)
+    pal.setColor(QPalette.ColorRole.Link, accent)
+    pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, txt_muted)
+    pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, txt_muted)
+    return pal
+
+
+def ensure_widget_popup_opaque(widget: QWidget) -> None:
+    """Garante fundo 100% opaco em popups de QComboBox e QMenu no Qt6 (KDE Breeze/Wayland/X11)."""
+    if widget is None:
+        return
+    try:
+        pal = build_dark_palette()
+        pal.setColor(QPalette.ColorRole.Window, QColor(ThemeTokens.BG_CARD))
+        pal.setColor(QPalette.ColorRole.Base, QColor(ThemeTokens.BG_CARD))
+
+        if isinstance(widget, QComboBox):
+            view = widget.view()
+            if view is not None:
+                ensure_widget_popup_opaque(view)
+                container = view.parentWidget()
+                if container is not None and container is not widget:
+                    ensure_widget_popup_opaque(container)
+            return
+
+        if widget.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground):
+            widget.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
+        widget.setAutoFillBackground(True)
+        widget.setPalette(pal)
+
+        if isinstance(widget, QAbstractItemView):
+            vp = widget.viewport()
+            if vp is not None:
+                if vp.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground):
+                    vp.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
+                vp.setAutoFillBackground(True)
+                vp.setPalette(pal)
+    except Exception:
+        pass
+
+
+class OpaquePopupFilter(QObject):
+    """Event filter global que impede transparência em popups de QComboBox e QMenu."""
+
+    def eventFilter(self, obj, event):
+        try:
+            etype = event.type()
+            if etype in (QEvent.Type.Show, QEvent.Type.Polish):
+                cls_name = type(obj).__name__ if obj is not None else ""
+                if isinstance(obj, QMenu):
+                    ensure_widget_popup_opaque(obj)
+                elif isinstance(obj, QComboBox):
+                    ensure_widget_popup_opaque(obj)
+                elif isinstance(obj, QWidget) and (
+                    "ComboBoxPrivateContainer" in cls_name
+                    or (isinstance(obj, QAbstractItemView) and obj.parentWidget() is not None and "ComboBox" in type(obj.parentWidget()).__name__)
+                ):
+                    ensure_widget_popup_opaque(obj)
+                    if isinstance(obj, QFrame):
+                        for child_view in obj.findChildren(QAbstractItemView):
+                            ensure_widget_popup_opaque(child_view)
+        except Exception:
+            pass
+        return super().eventFilter(obj, event)
 
 class ToggleSwitch(QWidget):
     """Chave de alternância estilizada moderna e compacta."""
@@ -62,6 +151,7 @@ class StatusBadge(QFrame):
     """Pílula / Indicador discreto de status."""
     def __init__(self, text: str, bg_color: str = ThemeTokens.BG_CARD_HOVER, text_color: str = ThemeTokens.TEXT_WHITE_80, parent=None):
         super().__init__(parent)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self._layout = QHBoxLayout(self)
         self._layout.setContentsMargins(8, 3, 8, 3)
 
@@ -105,13 +195,7 @@ class SubTabSelector(QFrame):
         self.buttons: List[QPushButton] = []
 
         self.setObjectName("subTabSelector")
-        self.setStyleSheet("""
-            QFrame#subTabSelector {
-                background-color: #181a1d;
-                border: 1px solid #2c3037;
-                border-radius: 8px;
-            }
-        """)
+        self._apply_container_style()
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
@@ -131,6 +215,19 @@ class SubTabSelector(QFrame):
         layout.addStretch()
         self.set_current_index(0)
 
+    def _apply_container_style(self):
+        self.setStyleSheet(f"""
+            QFrame#subTabSelector {{
+                background-color: {ThemeTokens.BG_HEADER};
+                border: 1px solid {ThemeTokens.BORDER_DEFAULT};
+                border-radius: 8px;
+            }}
+        """)
+
+    def refresh_theme_styles(self):
+        self._apply_container_style()
+        self.set_current_index(self._current_index)
+
     def _on_button_clicked(self, index: int):
         self.set_current_index(index)
         self.tab_selected.emit(index)
@@ -146,28 +243,28 @@ class SubTabSelector(QFrame):
             btn.setChecked(active)
             btn.blockSignals(False)
             if active:
-                btn.setStyleSheet("""
-                    QPushButton {
-                        background-color: #22252b;
-                        color: #f4f5f7;
-                        border: 1px solid #60a5fa;
+                btn.setStyleSheet(f"""
+                    QPushButton {{
+                        background-color: {ThemeTokens.BG_CARD_ACTIVE};
+                        color: {ThemeTokens.TEXT_WHITE_100};
+                        border: 1px solid {ThemeTokens.ACCENT_STEEL};
                         border-radius: 6px;
                         padding: 0px 14px;
-                    }
+                    }}
                 """)
             else:
-                btn.setStyleSheet("""
-                    QPushButton {
+                btn.setStyleSheet(f"""
+                    QPushButton {{
                         background-color: transparent;
-                        color: #8f96a3;
+                        color: {ThemeTokens.TEXT_LIGHT_GRAY};
                         border: 1px solid transparent;
                         border-radius: 6px;
                         padding: 0px 14px;
-                    }
-                    QPushButton:hover {
-                        color: #f4f5f7;
-                        background-color: #202328;
-                    }
+                    }}
+                    QPushButton:hover {{
+                        color: {ThemeTokens.TEXT_WHITE_100};
+                        background-color: {ThemeTokens.BG_CARD_HOVER};
+                    }}
                 """)
 
     def set_tab_visible(self, index: int, visible: bool):
@@ -187,18 +284,18 @@ class BasicModeHintBar(QFrame):
         super().__init__(parent)
         self.setProperty("class", "subBox")
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(16, 12, 16, 12)
-        lay.setSpacing(12)
+        lay.setContentsMargins(12, 7, 12, 7)
+        lay.setSpacing(10)
 
         self.label = QLabel(hint_text)
         self.label.setWordWrap(True)
-        self.label.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 11px; border: none;")
+        self.label.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 10px; border: none;")
         lay.addWidget(self.label, stretch=1)
 
-        self.btn_switch = QPushButton("Ativar Modo Avançado")
+        self.btn_switch = QPushButton("Modo Avançado")
         self.btn_switch.setProperty("class", "secondaryButton")
         self.btn_switch.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_switch.setFixedHeight(28)
+        self.btn_switch.setFixedHeight(24)
         self.btn_switch.clicked.connect(self.switch_advanced_requested.emit)
         lay.addWidget(self.btn_switch)
 

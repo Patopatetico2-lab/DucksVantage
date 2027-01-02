@@ -18,6 +18,7 @@ from core.qt_compat import (
 )
 from core.i18n import tr
 from ui.theme_tokens import ThemeTokens
+from ui.components import ensure_widget_popup_opaque
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ICON_DIR = os.path.join(BASE_DIR, "assets", "icons")
@@ -164,6 +165,7 @@ class SystemTrayManager(QObject):
         for m in (getattr(self, "menu", None), getattr(self, "profile_menu", None), getattr(self, "presets_menu", None), getattr(self, "refresh_menu", None)):
             if m is not None:
                 m.setStyleSheet(css)
+                ensure_widget_popup_opaque(m)
 
     def _create_menu(self):
         # Menu top-level (parent=None) garante disparo confiável via DBusMenu no GNOME Wayland

@@ -720,7 +720,7 @@ class BatteryTab(QWidget):
         self.sw_bat_temp_alert.toggled.connect(self._on_battery_alert_settings_changed)
         al_row2.addWidget(self.sw_bat_temp_alert)
 
-        self.al_box2.setVisible(bool(life_status.get("temperature_available", False)))
+        self.al_box2.setVisible(bool(life_status.get("temperature_available", False) and float(life_status.get("temperature_c", 0.0) or 0.0) > 0.0))
         alert_layout.addWidget(self.al_box2)
         self.alert_card.setVisible(feat.battery)
         layout.addWidget(self.alert_card)
@@ -771,7 +771,7 @@ class BatteryTab(QWidget):
         layout.addWidget(self.nv_drain_card)
 
         self.basic_hint_card = BasicModeHintBar(
-            "Modo Básico ativo • Métricas elétricas em Volts/Wh, desgaste detalhado por ciclo e seletor de prazo da Carga 100% Única disponíveis no Modo Avançado."
+            "Voltagem, Wh, desgaste por ciclo e prazo da Carga 100% no Modo Avançado."
         )
         self.basic_hint_card.switch_advanced_requested.connect(self.switch_advanced_requested.emit)
         layout.addWidget(self.basic_hint_card)
@@ -1016,7 +1016,7 @@ class BatteryTab(QWidget):
 
             life = self.backend.get_battery_lifecycle_status()
             if hasattr(self, "lifecycle_badge"):
-                temp_avail = bool(getattr(bat, "temperature_available", False))
+                temp_avail = bool(getattr(bat, "temperature_available", False) and float(getattr(bat, "temperature_c", 0.0) or 0.0) > 0.0)
                 temp_suffix = f" ({bat.temperature_c:.1f}°C)" if temp_avail else ""
                 self.lifecycle_badge.setText(f"CICLO DE VIDA: {life['badge']}{temp_suffix}")
                 self.lifecycle_badge.setColor(ThemeTokens.BG_CARD_HOVER, life["color"])

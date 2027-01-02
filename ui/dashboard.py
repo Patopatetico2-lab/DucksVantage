@@ -8,11 +8,14 @@ Layout assimétrico 65% Esquerda / 35% Direita em paleta grafite/obsidiana fosca
 """
 
 import os
+import shutil
+import time
 from core.qt_compat import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-    QFrame, QScrollArea, QPushButton, Qt, QFont,
+    QFrame, QScrollArea, QPushButton, QProgressBar, Qt, QFont,
     Signal, QSizePolicy
 )
+from core.i18n import tr
 from core.permissions import PermissionsManager
 from ui.theme_tokens import ThemeTokens
 from ui.gauges import HardwareGaugesCard
@@ -259,7 +262,15 @@ class VantageDashboardView(QWidget):
     conservation_toggled = Signal(bool)
     rapid_charge_toggled = Signal(bool)
     touchpad_toggled = Signal(bool)
+    fn_lock_toggled = Signal(bool)
+    camera_privacy_toggled = Signal(bool)
     kbd_backlight_requested = Signal(int)
+    refresh_rate_requested = Signal(int)
+    preset_quick_requested = Signal(str, str)
+    open_eco_settings_requested = Signal()
+    open_presets_requested = Signal()
+    open_storage_cleaner_requested = Signal()
+    release_nvidia_requested = Signal()
     open_diagnostics_requested = Signal()
     csv_export_requested = Signal()
     install_udev_requested = Signal()
@@ -267,6 +278,8 @@ class VantageDashboardView(QWidget):
     def __init__(self, backend, parent=None):
         super().__init__(parent)
         self.backend = backend
+        self._last_disk_poll_ts = 0.0
+        self._hz_pill_buttons = []
         feat = self.backend.features
 
         scroll = QScrollArea(self)
@@ -520,6 +533,43 @@ class VantageDashboardView(QWidget):
         lc_layout.addLayout(footer_row)
 
         left_col.addWidget(self.live_chart_card)
+
+        # 4. Card Slim "Resumo do Sistema" (GPU D3cold / Último Jogo / SSD)
+        self.snapshot_card = QFrame()
+        self.snapshot_card.setProperty("class", "vantageCard")
+        self.snapshot_card.setStyleSheet(f"""
+            QFrame.vantageCard {{
+                background-color: {ThemeTokens.BG_CARD};
+                border: 1px solid {ThemeTokens.BORDER_DEFAULT};
+                border-radius: {ThemeTokens.RADIUS_CARD}px;
+            }}
+        """)
+        sn_l = QHBoxLayout(self.snapshot_card)
+        sn_l.setContentsMargins(14, 10, 14, 10)
+        sn_l.setSpacing(10)
+
+        self.lbl_snap_gpu = QLabel("GPU: --")
+        self.lbl_snap_gpu.setWordWrap(True)
+        self.lbl_snap_gpu.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_80}; font-size: 10px; font-weight: 600;")
+        sn_l.addWidget(self.lbl_snap_gpu, stretch=1)
+
+        self.btn_snap_sleep_gpu = QPushButton("Repouso 0W")
+        self.btn_snap_sleep_gpu.setProperty("class", "secondaryButton")
+        self.btn_snap_sleep_gpu.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_snap_sleep_gpu.setFixedHeight(24)
+        self.btn_snap_sleep_gpu.setToolTip("Verifica apps mantendo a GPU NVIDIA acordada e libera para economizar bateria.")
+        self.btn_snap_sleep_gpu.clicked.connect(self.release_nvidia_requested.emit)
+        self.btn_snap_sleep_gpu.setVisible(False)
+        sn_l.addWidget(self.btn_snap_sleep_gpu)
+
+        sn_l.addWidget(self._make_v_sep())
+
+        self.lbl_snap_session = QLabel("Sessão: --")
+        self.lbl_snap_session.setWordWrap(True)
+        self.lbl_snap_session.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 10px;")
+        sn_l.addWidget(self.lbl_snap_session, stretch=1)
+
+        left_col.addWidget(self.snapshot_card)
         left_col.addStretch()
 
         main_layout.addLayout(left_col, stretch=65)
@@ -559,6 +609,18 @@ class VantageDashboardView(QWidget):
         self.item_eco_travel.toggled.connect(self.eco_travel_toggled.emit)
         self.item_eco_travel.setVisible(feat.eco_travel)
         edge_layout.addWidget(self.item_eco_travel)
+
+        self.btn_eco_customize = QPushButton("Personalizar Modo Viagem →")
+        self.btn_eco_customize.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_eco_customize.setFixedHeight(20)
+        self.btn_eco_customize.setStyleSheet(
+            f"QPushButton {{ background: transparent; border: none; color: {ThemeTokens.ACCENT_STEEL}; "
+            f"font-size: 9px; font-weight: 600; text-align: left; padding: 0px 2px; }}"
+            f"QPushButton:hover {{ color: {ThemeTokens.TEXT_WHITE_100}; }}"
+        )
+        self.btn_eco_customize.clicked.connect(self.open_eco_settings_requested.emit)
+        self.btn_eco_customize.setVisible(feat.eco_travel)
+        edge_layout.addWidget(self.btn_eco_customize)
 
         self._game_auto_default_sub = (
             "Ativa Max-Power / Desempenho em jogos"
@@ -605,6 +667,26 @@ class VantageDashboardView(QWidget):
         self.item_touchpad.setVisible(feat.touchpad_control)
         edge_layout.addWidget(self.item_touchpad)
 
+        self.item_fn_lock = EdgeControlItem(
+            "edge_fn_lock.svg",
+            "Fn-Lock (F1–F12)",
+            "Usa F1–F12 direto sem segurar Fn.",
+            supported=feat.fn_lock,
+        )
+        self.item_fn_lock.toggled.connect(self.fn_lock_toggled.emit)
+        self.item_fn_lock.setVisible(feat.fn_lock)
+        edge_layout.addWidget(self.item_fn_lock)
+
+        self.item_camera_privacy = EdgeControlItem(
+            "shield.svg",
+            "Bloquear Câmera (EC)",
+            "Desliga a webcam fisicamente no hardware.",
+            supported=feat.camera_power,
+        )
+        self.item_camera_privacy.toggled.connect(self.camera_privacy_toggled.emit)
+        self.item_camera_privacy.setVisible(feat.camera_power)
+        edge_layout.addWidget(self.item_camera_privacy)
+
         self.item_kbd_backlight = KeyboardBacklightEdgeItem(
             supported=feat.kbd_backlight,
             max_level=feat.kbd_max_brightness,
@@ -613,10 +695,127 @@ class VantageDashboardView(QWidget):
         self.item_kbd_backlight.setVisible(feat.kbd_backlight)
         edge_layout.addWidget(self.item_kbd_backlight)
 
+        # Linha inline de Taxa de Tela (Hz) — ex.: 60 Hz | 144 Hz
+        self.edge_hz_row = QFrame()
+        self.edge_hz_row.setStyleSheet(
+            f"QFrame {{ background: transparent; border: none; border-bottom: 1px solid {ThemeTokens.BORDER_DEFAULT}; }}"
+        )
+        hz_l = QHBoxLayout(self.edge_hz_row)
+        hz_l.setContentsMargins(2, 8, 2, 8)
+        hz_l.setSpacing(6)
+        hz_title = QLabel("Taxa da Tela")
+        hz_title.setFont(QFont(ThemeTokens.FONT_NAME, 10, QFont.Weight.Medium))
+        hz_title.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100}; background: transparent;")
+        hz_l.addWidget(hz_title)
+        hz_l.addStretch()
+
+        self._hz_pill_frame = QFrame()
+        self._hz_pill_frame.setObjectName("hzPillFrame")
+        self._hz_pill_frame.setStyleSheet(
+            f"QFrame#hzPillFrame {{ background-color: {ThemeTokens.BG_SURFACE_DEEP}; "
+            f"border: 1px solid {ThemeTokens.BORDER_DEFAULT}; border-radius: 6px; }}"
+        )
+        self._hz_btn_row = QHBoxLayout(self._hz_pill_frame)
+        self._hz_btn_row.setContentsMargins(2, 2, 2, 2)
+        self._hz_btn_row.setSpacing(2)
+        hz_l.addWidget(self._hz_pill_frame)
+        self.edge_hz_row.setVisible(False)
+        edge_layout.addWidget(self.edge_hz_row)
+        self._rebuild_edge_hz_pills()
+
+        # Faixa compacta de Presets Rápidos
+        self.edge_presets_box = QFrame()
+        self.edge_presets_box.setStyleSheet(
+            f"QFrame {{ background: transparent; border: none; border-bottom: 1px solid {ThemeTokens.BORDER_DEFAULT}; }}"
+        )
+        ep_v = QVBoxLayout(self.edge_presets_box)
+        ep_v.setContentsMargins(2, 8, 2, 8)
+        ep_v.setSpacing(6)
+
+        ep_hdr = QHBoxLayout()
+        ep_lbl = QLabel("Presets Rápidos")
+        ep_lbl.setFont(QFont(ThemeTokens.FONT_NAME, 9, QFont.Weight.DemiBold))
+        ep_lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY};")
+        ep_hdr.addWidget(ep_lbl)
+        ep_hdr.addStretch()
+        self.btn_manage_presets = QPushButton("Gerenciar")
+        self.btn_manage_presets.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_manage_presets.setFixedHeight(18)
+        self.btn_manage_presets.setStyleSheet(
+            f"QPushButton {{ background: transparent; border: none; color: {ThemeTokens.ACCENT_STEEL}; font-size: 9px; font-weight: 600; }}"
+            f"QPushButton:hover {{ color: {ThemeTokens.TEXT_WHITE_100}; }}"
+        )
+        self.btn_manage_presets.clicked.connect(self.open_presets_requested.emit)
+        ep_hdr.addWidget(self.btn_manage_presets)
+        ep_v.addLayout(ep_hdr)
+
+        self.edge_presets_row = QHBoxLayout()
+        self.edge_presets_row.setContentsMargins(0, 0, 0, 0)
+        self.edge_presets_row.setSpacing(4)
+        ep_v.addLayout(self.edge_presets_row)
+        self.edge_presets_box.setVisible(bool(feat.platform_profile))
+        edge_layout.addWidget(self.edge_presets_box)
+        self.refresh_quick_presets()
+
+        # Barras compactas de Bateria & Armazenamento
+        self.edge_bars_box = QFrame()
+        self.edge_bars_box.setStyleSheet("QFrame { background: transparent; border: none; }")
+        eb_v = QVBoxLayout(self.edge_bars_box)
+        eb_v.setContentsMargins(2, 8, 2, 6)
+        eb_v.setSpacing(6)
+
+        self.edge_bat_widget = QWidget()
+        eb_bat = QVBoxLayout(self.edge_bat_widget)
+        eb_bat.setContentsMargins(0, 0, 0, 0)
+        eb_bat.setSpacing(3)
+        self.lbl_edge_bat = QLabel("Bateria: --%")
+        self.lbl_edge_bat.setWordWrap(True)
+        self.lbl_edge_bat.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 9px;")
+        eb_bat.addWidget(self.lbl_edge_bat)
+        self.edge_bat_bar = QProgressBar()
+        self.edge_bat_bar.setRange(0, 100)
+        self.edge_bat_bar.setTextVisible(False)
+        self.edge_bat_bar.setFixedHeight(6)
+        self.edge_bat_bar.setStyleSheet(
+            f"QProgressBar {{ background-color: {ThemeTokens.BG_SURFACE_DEEP}; border: none; border-radius: 3px; }}"
+            f"QProgressBar::chunk {{ background-color: {ThemeTokens.STATUS_GREEN}; border-radius: 3px; }}"
+        )
+        eb_bat.addWidget(self.edge_bat_bar)
+        self.edge_bat_widget.setVisible(bool(feat.battery))
+        eb_v.addWidget(self.edge_bat_widget)
+
+        eb_dsk_hdr = QHBoxLayout()
+        eb_dsk_hdr.setContentsMargins(0, 0, 0, 0)
+        self.lbl_edge_disk = QLabel("Disco /: --")
+        self.lbl_edge_disk.setWordWrap(True)
+        self.lbl_edge_disk.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 9px;")
+        eb_dsk_hdr.addWidget(self.lbl_edge_disk, stretch=1)
+        self.btn_edge_clean = QPushButton("Limpar")
+        self.btn_edge_clean.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_edge_clean.setFixedHeight(18)
+        self.btn_edge_clean.setStyleSheet(
+            f"QPushButton {{ background: transparent; border: none; color: {ThemeTokens.ACCENT_STEEL}; font-size: 9px; font-weight: 600; }}"
+            f"QPushButton:hover {{ color: {ThemeTokens.TEXT_WHITE_100}; }}"
+        )
+        self.btn_edge_clean.clicked.connect(self.open_storage_cleaner_requested.emit)
+        eb_dsk_hdr.addWidget(self.btn_edge_clean)
+        eb_v.addLayout(eb_dsk_hdr)
+
+        self.edge_disk_bar = QProgressBar()
+        self.edge_disk_bar.setRange(0, 100)
+        self.edge_disk_bar.setTextVisible(False)
+        self.edge_disk_bar.setFixedHeight(6)
+        self.edge_disk_bar.setStyleSheet(
+            f"QProgressBar {{ background-color: {ThemeTokens.BG_SURFACE_DEEP}; border: none; border-radius: 3px; }}"
+            f"QProgressBar::chunk {{ background-color: {ThemeTokens.ACCENT_STEEL}; border-radius: 3px; }}"
+        )
+        eb_v.addWidget(self.edge_disk_bar)
+        edge_layout.addWidget(self.edge_bars_box)
+
         any_edge_item = any((
             feat.eco_travel, feat.platform_profile, feat.conservation_mode,
-            feat.rapid_charge, feat.touchpad_control,
-            feat.kbd_backlight,
+            feat.rapid_charge, feat.touchpad_control, feat.fn_lock,
+            feat.camera_power, feat.kbd_backlight, feat.refresh_rate,
         ))
         self.edge_card.setVisible(any_edge_item)
 
@@ -696,6 +895,79 @@ class VantageDashboardView(QWidget):
             )
         self._sync_live_peaks_badge()
 
+    def _rebuild_edge_hz_pills(self):
+        while self._hz_btn_row.count():
+            item = self._hz_btn_row.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        self._hz_pill_buttons = []
+        if not self.backend.features.refresh_rate:
+            self.edge_hz_row.setVisible(False)
+            return
+        try:
+            r_info = self.backend.get_display_refresh_info()
+            rates = sorted(set(int(r) for r in (r_info.available_rates or []) if int(r) > 0))
+        except Exception:
+            r_info = None
+            rates = []
+        if not r_info or not r_info.available or len(rates) < 2:
+            self.edge_hz_row.setVisible(False)
+            return
+        pick_rates = [rates[0], rates[-1]] if len(rates) > 2 else rates
+        for hz in pick_rates:
+            btn = QPushButton(f"{hz} Hz")
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setFixedHeight(22)
+            btn.setFont(QFont(ThemeTokens.FONT_NAME, 8, QFont.Weight.DemiBold))
+            btn.clicked.connect(lambda _c=False, h=hz: self.refresh_rate_requested.emit(h))
+            self._hz_btn_row.addWidget(btn)
+            self._hz_pill_buttons.append((btn, hz))
+        self.edge_hz_row.setVisible(True)
+        self._sync_edge_hz_state(int(r_info.current_hz or 0))
+
+    def _sync_edge_hz_state(self, current_hz: int):
+        for btn, hz in self._hz_pill_buttons:
+            is_sel = (hz == current_hz)
+            if is_sel:
+                btn.setStyleSheet(
+                    f"QPushButton {{ background-color: {ThemeTokens.BG_CARD_ACTIVE}; color: {ThemeTokens.TEXT_WHITE_100}; "
+                    f"border: 1px solid {ThemeTokens.ACCENT_STEEL}; border-radius: 4px; padding: 0px 6px; }}"
+                )
+            else:
+                btn.setStyleSheet(
+                    f"QPushButton {{ background-color: transparent; color: {ThemeTokens.TEXT_LIGHT_GRAY}; "
+                    f"border: none; border-radius: 4px; padding: 0px 6px; }}"
+                    f"QPushButton:hover {{ color: {ThemeTokens.TEXT_WHITE_100}; }}"
+                )
+
+    def refresh_quick_presets(self):
+        if not hasattr(self, "edge_presets_row"):
+            return
+        while self.edge_presets_row.count():
+            item = self.edge_presets_row.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        presets = self.backend.get_user_presets()
+        if not presets:
+            btn = QPushButton(tr("Criar Presets Rápidos"))
+            btn.setProperty("class", "secondaryButton")
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setFixedHeight(24)
+            btn.clicked.connect(self.open_presets_requested.emit)
+            self.edge_presets_row.addWidget(btn)
+            return
+        for p in presets[:3]:
+            pid = str(p.get("id", ""))
+            pname = str(p.get("name", pid))
+            short = (pname[:10] + "…") if len(pname) > 11 else pname
+            pb = QPushButton(short)
+            pb.setToolTip(f"{pname} — {self.backend.format_user_preset_summary(p)}")
+            pb.setProperty("class", "secondaryButton")
+            pb.setCursor(Qt.CursorShape.PointingHandCursor)
+            pb.setFixedHeight(24)
+            pb.clicked.connect(lambda _c=False, i=pid, n=pname: self.preset_quick_requested.emit(i, n))
+            self.edge_presets_row.addWidget(pb, stretch=1)
+
     def refresh_theme_styles(self):
         """Atualiza cores inline dos cards do Dashboard quando o tema visual muda."""
         card_css = f"""
@@ -705,7 +977,7 @@ class VantageDashboardView(QWidget):
                 border-radius: {ThemeTokens.RADIUS_CARD}px;
             }}
         """
-        for card in (self.thermal_card, self.live_chart_card, self.edge_card):
+        for card in (self.thermal_card, self.live_chart_card, self.snapshot_card, self.edge_card):
             card.setStyleSheet(card_css)
         self.block_max_power.accent_color = ThemeTokens.ACCENT_STEEL
         for blk in (self.block_quiet, self.block_balanced, self.block_perf, self.block_max_power):
@@ -799,7 +1071,7 @@ class VantageDashboardView(QWidget):
             fan_txt = f"{fan.rpm}/{fan.second_rpm}"
         elif fan.rpm > 0:
             fan_txt = f"{fan.rpm} RPM"
-        elif "5600" in fan_txt or "Turbo" in fan_txt:
+        elif "Turbo" in fan_txt:
             fan_txt = "Turbo Máx."
         elif "EC" in fan_txt:
             fan_txt = "Automático"
@@ -837,5 +1109,81 @@ class VantageDashboardView(QWidget):
             self.item_rapid_charge.set_checked(self.backend.get_rapid_charge())
         if self.backend.features.touchpad_control:
             self.item_touchpad.set_checked(self.backend.get_touchpad_status())
+        if self.backend.features.fn_lock:
+            self.item_fn_lock.set_checked(self.backend.get_fn_lock())
+        if self.backend.features.camera_power:
+            self.item_camera_privacy.set_checked(not self.backend.get_camera_power())
         if self.backend.features.kbd_backlight:
             self.item_kbd_backlight.set_level(self.backend.get_kbd_backlight())
+        if self.backend.features.refresh_rate and self._hz_pill_buttons:
+            try:
+                r_info = self.backend.get_display_refresh_info()
+                if r_info.available:
+                    self._sync_edge_hz_state(int(r_info.current_hz or 0))
+            except Exception:
+                pass
+
+        # 5. Mini-barras Bateria & Disco + Card Resumo do Sistema
+        bat = self.backend.get_battery_info() if self.backend.features.battery else None
+        if bat and bat.available and hasattr(self, "edge_bat_bar"):
+            self.edge_bat_bar.setValue(max(0, min(100, int(bat.capacity_percent))))
+            src_txt = "AC" if bat.ac_connected else tr("Bateria")
+            h_part = f" • {tr('Saúde')} {bat.health_percent:.0f}%" if bat.energy_design_wh > 0 else ""
+            self.lbl_edge_bat.setText(f"{tr('Bateria')}: {bat.capacity_percent}% {src_txt}{h_part}")
+
+        now_ts = time.monotonic()
+        if (now_ts - self._last_disk_poll_ts) >= 15.0 or self._last_disk_poll_ts == 0.0:
+            self._last_disk_poll_ts = now_ts
+            try:
+                du = shutil.disk_usage("/")
+                if du.total > 0:
+                    d_pct = int(round((du.used / float(du.total)) * 100.0))
+                    free_gb = du.free / (1024 ** 3)
+                    self.edge_disk_bar.setValue(max(0, min(100, d_pct)))
+                    d_col = ThemeTokens.STATUS_DANGER if d_pct >= 90 else (
+                        ThemeTokens.STATUS_WARNING if d_pct >= 80 else ThemeTokens.ACCENT_STEEL
+                    )
+                    self.edge_disk_bar.setStyleSheet(
+                        f"QProgressBar {{ background-color: {ThemeTokens.BG_SURFACE_DEEP}; border: none; border-radius: 3px; }}"
+                        f"QProgressBar::chunk {{ background-color: {d_col}; border-radius: 3px; }}"
+                    )
+                    self.lbl_edge_disk.setText(f"{tr('Disco')} /: {d_pct}% • {free_gb:.0f} GB {tr('livres')}")
+            except OSError:
+                pass
+
+        # Resumo do Sistema (Status amigável da GPU + Sessão Recente / SSD)
+        active_game = self.backend.get_active_game() if self.backend.features.platform_profile else None
+        on_bat = bool(bat and bat.available and not bat.ac_connected)
+        has_nv = bool(self.backend.nvidia_available or self.backend.paths.nvidia_drm_card)
+        if has_nv:
+            if not gpu.available:
+                self.lbl_snap_gpu.setText(tr("GPU NVIDIA: Em Repouso (0W)"))
+                self.lbl_snap_gpu.setStyleSheet(f"color: {ThemeTokens.STATUS_GREEN}; font-size: 10px; font-weight: 600;")
+                self.btn_snap_sleep_gpu.setVisible(False)
+            elif active_game:
+                self.lbl_snap_gpu.setText(f"{tr('GPU NVIDIA')}: {tr('Em Jogo')} ({gpu.power_draw_w:.0f}W)")
+                self.lbl_snap_gpu.setStyleSheet(f"color: {ThemeTokens.ACCENT_STEEL}; font-size: 10px; font-weight: 600;")
+                self.btn_snap_sleep_gpu.setVisible(False)
+            elif on_bat:
+                self.lbl_snap_gpu.setText(tr("GPU NVIDIA Acordada na Bateria"))
+                self.lbl_snap_gpu.setStyleSheet(f"color: {ThemeTokens.STATUS_WARNING}; font-size: 10px; font-weight: 600;")
+                self.btn_snap_sleep_gpu.setVisible(bool(self.backend.features.nvidia_wakelock_detect))
+            else:
+                self.lbl_snap_gpu.setText(f"{tr('GPU NVIDIA')}: {tr('Ativa')} ({gpu.power_draw_w:.0f}W)")
+                self.lbl_snap_gpu.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_80}; font-size: 10px; font-weight: 600;")
+                self.btn_snap_sleep_gpu.setVisible(False)
+        else:
+            self.lbl_snap_gpu.setText(tr("GPU Integrada Ativa"))
+            self.btn_snap_sleep_gpu.setVisible(False)
+
+        sessions = self.backend.get_game_session_history() if hasattr(self.backend, "get_game_session_history") else []
+        if sessions:
+            s0 = sessions[0]
+            gname = str(s0.get("game", ""))[:18]
+            dur_m = max(1, int(round(int(s0.get("duration_sec", 0) or 0) / 60.0)))
+            pk_c = int(round(float(s0.get("peak_cpu_c", 0) or 0)))
+            self.lbl_snap_session.setText(f"{tr('Último Jogo')}: {gname} ({dur_m}m • {pk_c}°C)")
+        elif disks:
+            d0 = disks[0]
+            t_s = f"{d0.temperature_c:.0f}°C" if d0.temperature_c > 0 else "OK"
+            self.lbl_snap_session.setText(f"SSD: {d0.model.split()[0][:12]} • {t_s}")

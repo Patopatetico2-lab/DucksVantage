@@ -117,6 +117,7 @@ class AboutTab(QWidget):
         self._udev_worker = None
 
         scroll = QScrollArea(self)
+        self._scroll_area = scroll
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
 
@@ -862,7 +863,7 @@ class AboutTab(QWidget):
         self.sub_stack.addWidget(page_sys)
 
         self.basic_hint_card = BasicModeHintBar(
-            "Modo Básico ativo • Backup JSON, detalhes técnicos DMI (BIOS/Kernel/Board), diagnóstico Markdown, SMART NVMe detalhado e cópia UDEV disponíveis no Modo Avançado."
+            "Backup JSON, detalhes DMI, diagnóstico Markdown e cópia UDEV no Modo Avançado."
         )
         self.basic_hint_card.switch_advanced_requested.connect(self.switch_advanced_requested.emit)
         root_layout.addWidget(self.basic_hint_card)
@@ -1160,6 +1161,20 @@ class AboutTab(QWidget):
         self.btn_install_krunner.setText(
             "Reinstalar Plugin KRunner (Alt+Espaço)" if kr_ok else "Ativar Plugin KRunner (Alt+Espaço)"
         )
+
+    def focus_eco_travel_settings(self):
+        """Abre a sub-aba Preferências e rola diretamente até as opções do Modo Viagem."""
+        self.sub_tabs.set_current_index(0)
+        self.sub_stack.setCurrentIndex(0)
+        if hasattr(self, "_scroll_area") and hasattr(self, "brightness_prefs_box"):
+            self._scroll_area.ensureWidgetVisible(self.brightness_prefs_box, 0, 24)
+
+    def focus_ac_bat_settings(self):
+        """Abre a sub-aba Preferências e rola diretamente até os perfis automáticos Tomada/Bateria."""
+        self.sub_tabs.set_current_index(0)
+        self.sub_stack.setCurrentIndex(0)
+        if hasattr(self, "_scroll_area") and hasattr(self, "ac_bat_prefs_widget"):
+            self._scroll_area.ensureWidgetVisible(self.ac_bat_prefs_widget, 0, 24)
 
     def _on_language_changed(self, _idx: int = 0):
         lang = str(self.combo_ui_language.currentData() or "pt_BR")

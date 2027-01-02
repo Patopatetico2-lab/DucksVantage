@@ -12,20 +12,25 @@ Organizado em 4 abas essenciais sem duplicações, zero emojis de texto e 6 Recu
 """
 
 import os
+import subprocess
+import sys
 import time
 from typing import Dict, List, Tuple
 from core.qt_compat import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QFrame, QStackedWidget, QTimer, Qt, QFont,
     QIcon, QSize, QApplication, QMessageBox, QShortcut, QKeySequence,
-    QSystemTrayIcon, QFileDialog, QDialog
+    QSystemTrayIcon, QFileDialog, QDialog, QComboBox, QMenu
 )
 from core.backend import HardwareBackend
 from core.i18n import set_language, get_language, apply_widget_translations, tr
 from core.key_mapper import is_valid_shortcut
 from core.dbus_service import DucksvantageDBusService
 from ui.theme_tokens import ThemeTokens, apply_theme, render_stylesheet
-from ui.components import StatusBadge, ToastBanner, CommandPaletteDialog
+from ui.components import (
+    StatusBadge, ToastBanner, CommandPaletteDialog, SubTabSelector,
+    OpaquePopupFilter, build_dark_palette, ensure_widget_popup_opaque
+)
 from ui.tray_icon import SystemTrayManager
 from ui.osd_overlay import VantageOSDOverlay
 from ui.dashboard import VantageDashboardView
@@ -84,7 +89,11 @@ class MainWindow(QMainWindow):
         if not app_icon.isNull():
             self.setWindowIcon(app_icon)
 
-        # Carregar folha de estilos extraída (styles.qss)
+        # Carregar folha de estilos extraída (styles.qss) + proteção anti-transparência de popups
+        self._popup_filter = OpaquePopupFilter(self)
+        app_inst = QApplication.instance()
+        if app_inst is not None:
+            app_inst.installEventFilter(self._popup_filter)
         self._apply_styles()
 
         # Widget Central
@@ -183,12 +192,19 @@ class MainWindow(QMainWindow):
                 rendered = render_stylesheet(f.read(), self.backend.get_ui_theme())
             app = QApplication.instance()
             if app is not None:
+                app.setPalette(build_dark_palette())
                 app.setStyleSheet(rendered)
             self.setStyleSheet(rendered)
+        for cb in self.findChildren(QComboBox):
+            ensure_widget_popup_opaque(cb)
+        for menu in self.findChildren(QMenu):
+            ensure_widget_popup_opaque(menu)
+        for st in self.findChildren(SubTabSelector):
+            st.refresh_theme_styles()
 
-    def show_toast(self, message: str, accent_color: str = ""):
+    def show_toast(self, message: str, accent_color: str = "", duration_ms: int = 2800):
         if hasattr(self, "toast_banner") and self.toast_banner is not None:
-            self.toast_banner.show_message(message, accent_color or ThemeTokens.ACCENT_STEEL)
+            self.toast_banner.show_message(message, accent_color or ThemeTokens.ACCENT_STEEL, duration_ms=duration_ms)
 
     def apply_ui_theme(self, theme_id: str, notify: bool = True):
         tid = apply_theme(theme_id)
@@ -211,6 +227,51 @@ class MainWindow(QMainWindow):
             self.tray_manager.update_tray_state(force_tooltip=True)
         if notify:
             self.show_toast("Language: English (US)" if clean == "en_US" else "Idioma: Português (BR)")
+
+    def _on_user_language_changed(self, lang: str):
+        """Aplica a preferência de idioma e pergunta se o usuário quer reiniciar o app para troca 100% completa."""
+        prev_lang = get_language()
+        self.apply_ui_language(lang, notify=True)
+        if get_language() == prev_lang:
+            return
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle(tr("Reiniciar para Aplicar Idioma"))
+        box.setText(tr("O idioma foi alterado com sucesso."))
+        box.setInformativeText(
+            tr(
+                "Para aplicar o novo idioma imediatamente e sem atrasos em todos os menus, "
+                "abas, bandeja e diagnósticos, recomendamos reiniciar o Ducksvantage agora."
+            )
+        )
+        btn_restart = box.addButton(tr("Reiniciar Agora"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(tr("Depois"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(btn_restart)
+        box.exec()
+        if box.clickedButton() is btn_restart:
+            self._restart_app()
+        else:
+            self.show_toast(
+                tr("Idioma salvo. Reinicie o aplicativo para concluir a tradução em todos os menus."),
+                ThemeTokens.ACCENT_STEEL,
+                duration_ms=4200,
+            )
+
+    def _restart_app(self):
+        """Encerra recursos com segurança e relança o Ducksvantage com --restart."""
+        main_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "main.py")
+        cmd = [sys.executable, main_script, "--restart"]
+        self._shutdown_resources()
+        try:
+            subprocess.Popen(
+                cmd,
+                cwd=os.path.dirname(main_script),
+                start_new_session=True,
+                close_fds=True,
+            )
+        except Exception:
+            pass
+        QApplication.quit()
 
     def _export_dashboard_csv(self):
         dst, _ = QFileDialog.getSaveFileName(
@@ -563,7 +624,15 @@ class MainWindow(QMainWindow):
 
         # 5. Controles do Painel EDGE & Controles Eventuais na Aba Config. & Sistema
         self.dashboard_tab.touchpad_toggled.connect(self._apply_touchpad)
+        self.dashboard_tab.fn_lock_toggled.connect(self._apply_fn_lock)
+        self.dashboard_tab.camera_privacy_toggled.connect(self._apply_camera_privacy)
         self.dashboard_tab.kbd_backlight_requested.connect(self._apply_kbd_backlight)
+        self.dashboard_tab.refresh_rate_requested.connect(self._apply_refresh_rate_from_tray)
+        self.dashboard_tab.preset_quick_requested.connect(self._apply_preset_from_tray)
+        self.dashboard_tab.open_eco_settings_requested.connect(self._open_eco_settings)
+        self.dashboard_tab.open_presets_requested.connect(self._open_presets_tab)
+        self.dashboard_tab.open_storage_cleaner_requested.connect(self._open_storage_cleaner_tab)
+        self.dashboard_tab.release_nvidia_requested.connect(self._open_nvidia_release)
         self.about_tab.fn_lock_toggled.connect(self._apply_fn_lock)
         self.about_tab.usb_charging_toggled.connect(self._apply_usb_charging)
         self.about_tab.auto_power_toggled.connect(self._apply_auto_power)
@@ -577,7 +646,7 @@ class MainWindow(QMainWindow):
         self.about_tab.settings_reset_completed.connect(self._on_factory_reset_completed)
         self.about_tab.test_osd_requested.connect(self._on_test_osd_requested)
         self.about_tab.theme_changed.connect(self.apply_ui_theme)
-        self.about_tab.language_changed.connect(self.apply_ui_language)
+        self.about_tab.language_changed.connect(self._on_user_language_changed)
         self.about_tab.toast_requested.connect(self.show_toast)
         self.dashboard_tab.csv_export_requested.connect(self._export_dashboard_csv)
         self.tray_manager.autostart_toggled.connect(self._apply_autostart)
@@ -606,6 +675,10 @@ class MainWindow(QMainWindow):
         self.gpu_display_tab.custom_power_applied.connect(self._on_custom_power_applied)
         self.automation_tab.preset_applied.connect(self._on_user_preset_applied)
         self.automation_tab.presets_updated.connect(self._on_presets_updated)
+        self.automation_tab.repair_udev_requested.connect(self.about_tab._install_udev_action)
+        self.automation_tab.open_ac_bat_settings_requested.connect(self._open_ac_bat_settings)
+        self.automation_tab.open_eco_settings_requested.connect(self._open_eco_settings)
+        self.about_tab.permissions_updated.connect(self.automation_tab._refresh_evdev_status_badge)
         self.lighting_tab.rgb_changed.connect(self._on_rgb_changed)
 
         # Atalho contextual "Ativar Modo Avançado" nas abas no Modo Básico
@@ -841,6 +914,8 @@ class MainWindow(QMainWindow):
 
     def _on_presets_updated(self):
         self.tray_manager.rebuild_presets_menu()
+        if hasattr(self, "dashboard_tab") and hasattr(self.dashboard_tab, "refresh_quick_presets"):
+            self.dashboard_tab.refresh_quick_presets()
         self._emit_dbus_status()
 
     def _apply_preset_from_tray(self, preset_id: str, preset_name: str):
@@ -1057,7 +1132,54 @@ class MainWindow(QMainWindow):
         success, msg = self.backend.set_fn_lock(active)
         if not success:
             self.about_tab.refresh_hardware_toggles()
+            if getattr(self.dashboard_tab, "item_fn_lock", None):
+                self.dashboard_tab.item_fn_lock.set_checked(not active)
             QMessageBox.warning(self, tr("Permissão Necessária"), tr(f"Não foi possível alterar o Fn-Lock:\n{msg}"))
+        else:
+            self.about_tab.refresh_hardware_toggles()
+            if getattr(self.dashboard_tab, "item_fn_lock", None):
+                self.dashboard_tab.item_fn_lock.set_checked(active)
+
+    def _apply_camera_privacy(self, blocked: bool):
+        success, msg = self.backend.set_camera_power(not blocked)
+        if not success:
+            if getattr(self.dashboard_tab, "item_camera_privacy", None):
+                self.dashboard_tab.item_camera_privacy.set_checked(not blocked)
+            QMessageBox.warning(self, tr("Permissão Necessária"), tr(msg))
+        else:
+            if getattr(self.dashboard_tab, "item_camera_privacy", None):
+                self.dashboard_tab.item_camera_privacy.set_checked(blocked)
+            self.osd.notify_feature_osd(
+                title="Privacidade da Câmera (EC)",
+                subtitle="Webcam bloqueada fisicamente" if blocked else "Webcam liberada",
+                icon_name="shield.svg",
+                accent_color=ThemeTokens.STATUS_WARNING if blocked else ThemeTokens.STATUS_GREEN,
+            )
+
+    def _open_eco_settings(self):
+        self._switch_tab(3)
+        if hasattr(self.about_tab, "focus_eco_travel_settings"):
+            self.about_tab.focus_eco_travel_settings()
+
+    def _open_ac_bat_settings(self):
+        self._switch_tab(3)
+        if hasattr(self.about_tab, "focus_ac_bat_settings"):
+            self.about_tab.focus_ac_bat_settings()
+
+    def _open_presets_tab(self):
+        self._switch_tab(6)
+        if hasattr(self.automation_tab, "open_presets_subtab"):
+            self.automation_tab.open_presets_subtab()
+
+    def _open_storage_cleaner_tab(self):
+        self._switch_tab(7)
+        if hasattr(self.diagnostics_tab, "open_storage_cleaner"):
+            self.diagnostics_tab.open_storage_cleaner()
+
+    def _open_nvidia_release(self):
+        self._switch_tab(2)
+        if hasattr(self.battery_tab, "_on_release_nvidia_clicked"):
+            self.battery_tab._on_release_nvidia_clicked()
 
     def _apply_usb_charging(self, active: bool):
         success, msg = self.backend.set_usb_charging(active)
@@ -1437,7 +1559,7 @@ class MainWindow(QMainWindow):
         else:
             self._show_and_activate_window()
 
-    def _quit_app(self):
+    def _shutdown_resources(self):
         self._is_quitting = True
         if hasattr(self, "fast_poll_timer"):
             self.fast_poll_timer.stop()
@@ -1453,6 +1575,9 @@ class MainWindow(QMainWindow):
             self.tray_manager.cleanup()
         if hasattr(self, "backend") and self.backend:
             self.backend.close()
+
+    def _quit_app(self):
+        self._shutdown_resources()
         QApplication.quit()
 
     def closeEvent(self, event):

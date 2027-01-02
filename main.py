@@ -9,6 +9,7 @@ processadores Intel e AMD, GPUs NVIDIA, AMD Radeon e Intel integradas).
 import sys
 import os
 import json
+import logging
 import argparse
 import psutil
 
@@ -265,6 +266,7 @@ def main():
         action="store_true",
         help="Inicia o aplicativo silenciosamente na bandeja do sistema (System Tray) sem abrir a janela principal"
     )
+    parser.add_argument("--restart", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--install-udev", action="store_true", help="Instala as regras UDEV para operar sem sudo")
     parser.add_argument("--cycle-profile", action="store_true", help="Cicla para o próximo perfil térmico (Fn+Q)")
     parser.add_argument("--cycle-hz", action="store_true", help="Alterna a taxa de atualização do painel (Fn+R)")
@@ -276,6 +278,10 @@ def main():
     parser.add_argument("--waybar", action="store_true", help="Imprime status em JSON para módulo custom do Waybar (Hyprland/Sway)")
     parser.add_argument("--json", action="store_true", help="Formata saída CLI compatível em JSON (status, presets, ações)")
     args = parser.parse_args()
+    logging.basicConfig(
+        level=logging.DEBUG if os.environ.get("DUCKSVANTAGE_DEBUG") else logging.WARNING,
+        format="[Ducksvantage:%(levelname)s] %(name)s: %(message)s",
+    )
 
     if args.waybar and not (
         args.status or args.profile or args.conservation or args.install_udev or args.autostart
@@ -314,11 +320,12 @@ def main():
     if args.minimized:
         if query_dbus_status() is not None:
             return
-    else:
+    elif not getattr(args, "restart", False):
         if activate_existing_instance():
             return
 
     from core.qt_compat import QApplication, QIcon, QSystemTrayIcon
+    from ui.components import build_dark_palette
     from ui_main import MainWindow
 
     _terminate_previous_instances()
@@ -328,6 +335,12 @@ def main():
         os.chdir(base_dir)
 
     app = QApplication(sys.argv)
+    # Fusion + paleta escura evita popups/combos transparentes no KDE Breeze/Kvantum Wayland/X11
+    try:
+        app.setStyle("Fusion")
+        app.setPalette(build_dark_palette())
+    except Exception:
+        pass
     app.setApplicationName("Ducksvantage")
     app.setDesktopFileName("ducksvantage")
     app.setWindowIcon(QIcon(os.path.join(base_dir, "assets", "app_icon.svg")))

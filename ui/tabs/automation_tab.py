@@ -49,6 +49,9 @@ class AutomationTab(QWidget):
     preset_applied = Signal(str, str)
     presets_updated = Signal()
     game_auto_toggled = Signal(bool)
+    repair_udev_requested = Signal()
+    open_ac_bat_settings_requested = Signal()
+    open_eco_settings_requested = Signal()
     switch_advanced_requested = Signal()
 
     def __init__(self, backend, parent=None):
@@ -437,9 +440,21 @@ class AutomationTab(QWidget):
         ro_row1.addWidget(lbl_rwf)
         ro_row1.addWidget(self.sw_rule_wifi)
         ro_row1.addStretch()
+
+        self.btn_toggle_rule_scripts = QPushButton("Scripts ao abrir/fechar ▾")
+        self.btn_toggle_rule_scripts.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_toggle_rule_scripts.setFixedHeight(22)
+        self.btn_toggle_rule_scripts.setStyleSheet(
+            f"QPushButton {{ background: transparent; border: none; color: {ThemeTokens.ACCENT_STEEL}; font-size: 10px; font-weight: 600; }}"
+            f"QPushButton:hover {{ color: {ThemeTokens.TEXT_WHITE_100}; }}"
+        )
+        self.btn_toggle_rule_scripts.clicked.connect(self._toggle_rule_scripts)
+        ro_row1.addWidget(self.btn_toggle_rule_scripts)
         ro_v.addLayout(ro_row1)
 
-        ro_row2 = QHBoxLayout()
+        self.rule_scripts_widget = QWidget()
+        ro_row2 = QHBoxLayout(self.rule_scripts_widget)
+        ro_row2.setContentsMargins(0, 0, 0, 0)
         ro_row2.setSpacing(8)
         self.edit_rule_pre_cmd = QLineEdit()
         self.edit_rule_pre_cmd.setPlaceholderText("Comando ao abrir (opcional)")
@@ -449,7 +464,8 @@ class AutomationTab(QWidget):
         self.edit_rule_post_cmd.setPlaceholderText("Comando ao fechar (opcional)")
         self.edit_rule_post_cmd.setFixedHeight(26)
         ro_row2.addWidget(self.edit_rule_post_cmd, stretch=1)
-        ro_v.addLayout(ro_row2)
+        self.rule_scripts_widget.setVisible(False)
+        ro_v.addWidget(self.rule_scripts_widget)
 
         self.rule_opts_adv_widget.setVisible(bool(self._advanced_mode))
         add_v.addWidget(self.rule_opts_adv_widget)
@@ -505,6 +521,15 @@ class AutomationTab(QWidget):
             text_color=ThemeTokens.STATUS_GREEN,
         )
         remap_header.addWidget(self.evdev_status_badge)
+
+        self.btn_enable_global_keys = QPushButton("Ativar Global")
+        self.btn_enable_global_keys.setProperty("class", "primaryButton")
+        self.btn_enable_global_keys.setToolTip("Aplica permissão UDEV para atalhos funcionarem fora da janela no Wayland/X11.")
+        self.btn_enable_global_keys.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_enable_global_keys.setFixedHeight(26)
+        self.btn_enable_global_keys.clicked.connect(self.repair_udev_requested.emit)
+        self.btn_enable_global_keys.setVisible(False)
+        remap_header.addWidget(self.btn_enable_global_keys)
 
         self.btn_reset_keys = QPushButton("Restaurar")
         self.btn_reset_keys.setProperty("class", "secondaryButton")
@@ -622,6 +647,25 @@ class AutomationTab(QWidget):
         qh_v.addWidget(self.lbl_quiet_time_error)
         trig_l.addWidget(qh_box)
 
+        # Atalhos diretos para automações relacionadas (Tomada/Bateria & Modo Viagem)
+        trig_links = QHBoxLayout()
+        trig_links.setSpacing(8)
+        btn_ac_bat_link = QPushButton("Perfis Tomada / Bateria →")
+        btn_ac_bat_link.setProperty("class", "secondaryButton")
+        btn_ac_bat_link.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_ac_bat_link.setFixedHeight(26)
+        btn_ac_bat_link.clicked.connect(self.open_ac_bat_settings_requested.emit)
+        trig_links.addWidget(btn_ac_bat_link)
+
+        btn_eco_link = QPushButton("Opções do Modo Viagem →")
+        btn_eco_link.setProperty("class", "secondaryButton")
+        btn_eco_link.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_eco_link.setFixedHeight(26)
+        btn_eco_link.clicked.connect(self.open_eco_settings_requested.emit)
+        trig_links.addWidget(btn_eco_link)
+        trig_links.addStretch()
+        trig_l.addLayout(trig_links)
+
         keys_layout.addWidget(self.triggers_card)
         keys_layout.addStretch()
 
@@ -672,7 +716,7 @@ class AutomationTab(QWidget):
         self.sub_stack.addWidget(page_keys)
 
         self.basic_hint_card = BasicModeHintBar(
-            "Modo Básico ativo • Regras por aplicativo, políticas VRR em jogos, lista de exclusões, histórico de sessões, exportar/importar JSON e scripts customizados disponíveis no Modo Avançado."
+            "Regras por app, VRR, exclusões e histórico de sessões no Modo Avançado."
         )
         self.basic_hint_card.switch_advanced_requested.connect(self.switch_advanced_requested.emit)
         root_layout.addWidget(self.basic_hint_card)
@@ -1133,10 +1177,22 @@ class AutomationTab(QWidget):
         cnt = len(presets)
         self.presets_count_badge.setText(f"{cnt} {'PRESET' if cnt == 1 else 'PRESETS'}")
         if not presets:
-            empty_lbl = QLabel("Nenhum preset salvo ainda. Ajuste os controles desejados e salve acima.")
+            empty_box = QFrame()
+            empty_box.setProperty("class", "subBox")
+            eb_row = QHBoxLayout(empty_box)
+            eb_row.setContentsMargins(12, 8, 12, 8)
+            eb_row.setSpacing(10)
+            empty_lbl = QLabel("Crie presets prontos para alternar desempenho em 1 clique.")
             empty_lbl.setWordWrap(True)
-            empty_lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 11px; padding: 4px 2px;")
-            self.presets_list_layout.addWidget(empty_lbl)
+            empty_lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 11px; border: none;")
+            eb_row.addWidget(empty_lbl, stretch=1)
+            self.btn_seed_presets = QPushButton("Criar 3 Presets Lenovo")
+            self.btn_seed_presets.setProperty("class", "primaryButton")
+            self.btn_seed_presets.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.btn_seed_presets.setFixedHeight(28)
+            self.btn_seed_presets.clicked.connect(self._on_seed_recommended_presets)
+            eb_row.addWidget(self.btn_seed_presets)
+            self.presets_list_layout.addWidget(empty_box)
             return
 
         for p in presets:
@@ -1209,6 +1265,24 @@ class AutomationTab(QWidget):
             r_lay.addWidget(btn_del)
 
             self.presets_list_layout.addWidget(row_f)
+
+    def open_presets_subtab(self):
+        self.sub_tabs.set_current_index(1)
+        self.sub_stack.setCurrentIndex(1)
+
+    def _toggle_rule_scripts(self):
+        vis = not self.rule_scripts_widget.isVisible()
+        self.rule_scripts_widget.setVisible(vis)
+        self.btn_toggle_rule_scripts.setText(
+            tr("Scripts ao abrir/fechar ▴") if vis else tr("Scripts ao abrir/fechar ▾")
+        )
+
+    def _on_seed_recommended_presets(self):
+        ok, msg, _added = self.backend.seed_recommended_lenovo_presets()
+        self._rebuild_user_presets_list()
+        self._populate_game_preset_combo()
+        self._populate_app_rule_profile_combo()
+        self.presets_updated.emit()
 
     def _on_save_user_preset(self):
         name = self.edit_preset_name.text().strip()
@@ -1415,12 +1489,16 @@ class AutomationTab(QWidget):
             self.evdev_status_badge.setText("ATALHOS GLOBAIS ATIVOS")
             self.evdev_status_badge.setColor(ThemeTokens.BG_CARD_HOVER, ThemeTokens.STATUS_GREEN)
             self.evdev_status_badge.setToolTip("Dispositivos monitorados em background:\n• " + "\n• ".join(devices))
+            if hasattr(self, "btn_enable_global_keys"):
+                self.btn_enable_global_keys.setVisible(False)
         else:
             self.evdev_status_badge.setText("SOMENTE JANELA")
             self.evdev_status_badge.setColor(ThemeTokens.BG_CARD_HOVER, ThemeTokens.STATUS_WARNING)
             self.evdev_status_badge.setToolTip(
-                "Sem acesso de leitura a /dev/input/event*. Repare as Regras UDEV na aba Config. & Sistema para ativar atalhos globais."
+                "Sem acesso de leitura a /dev/input/event*. Clique em 'Ativar Global' para aplicar a regra UDEV."
             )
+            if hasattr(self, "btn_enable_global_keys"):
+                self.btn_enable_global_keys.setVisible(True)
 
     def _sync_key_mapping_widgets(self):
         mappings = self.backend.get_key_mappings()

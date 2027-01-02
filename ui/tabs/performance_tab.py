@@ -162,7 +162,7 @@ class PerformanceTab(QWidget):
         g_lbl.setStyleSheet(f"color: {ThemeTokens.TEXT_WHITE_100}; border: none;")
         g_info.addWidget(g_lbl)
 
-        g_desc = QLabel("Política de escalonamento de frequência de todos os núcleos.")
+        g_desc = QLabel("Em CPUs Intel (intel_pstate), mantenha POWERSAVE para não travar perfis do KDE/GNOME.")
         g_desc.setWordWrap(True)
         g_desc.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 10px; border: none;")
         g_info.addWidget(g_desc)
@@ -276,6 +276,10 @@ class PerformanceTab(QWidget):
         fc_lbl_v.addWidget(self.lbl_fan_curve_status)
         fc_top.addLayout(fc_lbl_v, stretch=1)
 
+        self.lbl_custom_fan_sw = QLabel("Curva Manual")
+        self.lbl_custom_fan_sw.setStyleSheet(f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 10px; border: none;")
+        fc_top.addWidget(self.lbl_custom_fan_sw)
+
         self.sw_custom_fan = ToggleSwitch()
         self.sw_custom_fan.setChecked(bool(fan_cfg.get("enabled", False)))
         self.sw_custom_fan.toggled.connect(self._on_custom_fan_toggled)
@@ -289,7 +293,7 @@ class PerformanceTab(QWidget):
             ("quiet", "Curva Silenciosa", "Curva PWM silenciosa (disponível em controle PWM contínuo)"),
             ("auto", "Automático (EC)", "O firmware ajusta as ventoinhas automaticamente conforme o perfil ativo"),
             ("cool", "Mais Frio (WMI)", "Reduz o limite térmico alvo (CPU/GPU) para acelerar a ventoinha mais cedo"),
-            ("max", "Turbo Máximo", "Força rotação máxima (~5500 RPM) no perfil atual sem trocar o perfil"),
+            ("max", "Turbo Máximo", "Força rotação máxima via fan_fullspeed/PWM no perfil atual sem trocar o perfil"),
         ]
         for cm_id, cm_label, cm_tip in cool_modes:
             btn_cm = QPushButton(cm_label)
@@ -301,6 +305,18 @@ class PerformanceTab(QWidget):
             quick_cool_row.addWidget(btn_cm, stretch=1)
             self.cooling_mode_buttons[cm_id] = btn_cm
         fan_ctrl_layout.addLayout(quick_cool_row)
+
+        self.lbl_turbo_unavailable_hint = QLabel(
+            "Turbo Máximo indisponível: o nó fan_fullspeed (driver legion_laptop / LenovoLegionLinux) "
+            "não foi detectado neste sistema. O fan_mode=2 do ideapad_acpi é modo de limpeza de poeira "
+            "(pulsa e para) e não é usado."
+        )
+        self.lbl_turbo_unavailable_hint.setWordWrap(True)
+        self.lbl_turbo_unavailable_hint.setStyleSheet(
+            f"color: {ThemeTokens.TEXT_LIGHT_GRAY}; font-size: 10px; border: none;"
+        )
+        self.lbl_turbo_unavailable_hint.setVisible(not feat.fan_control)
+        fan_ctrl_layout.addWidget(self.lbl_turbo_unavailable_hint)
 
         # Ventilação por Perfil (o usuário escolhe o modo de ventoinha para cada perfil!)
         self.profile_fan_box = QFrame()
@@ -357,7 +373,7 @@ class PerformanceTab(QWidget):
             cb.setFixedHeight(26)
             cb.addItem("Automático (EC)", "auto")
             if feat.fan_control:
-                cb.addItem("Turbo Máximo (~5500 RPM)", "max")
+                cb.addItem("Turbo Máximo", "max")
             if has_cont_for_pf:
                 cb.addItem("Curva Customizada", "curve")
             cur_m = saved_pf_modes.get(pid, "auto")
@@ -374,7 +390,7 @@ class PerformanceTab(QWidget):
         fan_ctrl_layout.addWidget(self.profile_fan_box)
 
         # Controle Manual / Direto (contínuo 25%..100% quando hwmon PWM existir;
-        # Boost Direto ~5600 RPM <-> Auto EC em modelos com boost binário via VPC2004/fan_mode)
+        # Boost Direto via fan_fullspeed em modelos com driver legion / legion_laptop)
         manual_cfg = self.backend.get_manual_fan_speed()
         is_bin_boost = bool(feat.fan_control and self.backend.has_binary_fan_boost())
         has_cont_fan = bool(feat.fan_control and not is_bin_boost)
@@ -417,7 +433,7 @@ class PerformanceTab(QWidget):
         self.btn_apply_manual_fan.setVisible(has_cont_fan)
         man_row.addWidget(self.btn_apply_manual_fan)
 
-        self.btn_boost_max_fan = QPushButton("Forçar Turbo (~5500 RPM)")
+        self.btn_boost_max_fan = QPushButton("Forçar Turbo Máximo")
         self.btn_boost_max_fan.setProperty("class", "primaryButton")
         self.btn_boost_max_fan.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_boost_max_fan.setFixedHeight(28)
@@ -436,7 +452,7 @@ class PerformanceTab(QWidget):
         hint_text = (
             "Proteção térmica automática ativa acima de 78°C."
             if has_cont_fan
-            else "Dica: Forçar Turbo acelera a ventoinha ao máximo (~5500 RPM) mantendo seu perfil de desempenho atual intacto."
+            else "Dica: Forçar Turbo ativa o nó fan_fullspeed (legion_laptop) mantendo seu perfil de desempenho atual intacto."
         )
         self.lbl_manual_fan_hint = QLabel(hint_text)
         self.lbl_manual_fan_hint.setWordWrap(True)
@@ -869,7 +885,7 @@ class PerformanceTab(QWidget):
         # 4. Aviso discreto do Modo Básico (oculto no Modo Avançado)
         # =====================================================================
         self.basic_hint_card = BasicModeHintBar(
-            "Modo Básico ativo • Ajuste fino (Turbo Boost, Governor, Curva PWM de 5 pontos, Passivo 0 RPM, PL1/PL2 RAPL e Undervolt) disponível no Modo Avançado."
+            "Mais ajustes técnicos (TDP, Curva PWM e Undervolt) no Modo Avançado."
         )
         self.basic_hint_card.switch_advanced_requested.connect(self.switch_advanced_requested.emit)
         layout.addWidget(self.basic_hint_card)
@@ -908,9 +924,20 @@ class PerformanceTab(QWidget):
         if "auto" in self.cooling_mode_buttons:
             self.cooling_mode_buttons["auto"].setVisible(True)
         if "max" in self.cooling_mode_buttons:
-            self.cooling_mode_buttons["max"].setVisible(bool(feat.fan_control or feat.max_power_profile))
+            max_btn = self.cooling_mode_buttons["max"]
+            max_btn.setVisible(True)
+            max_btn.setEnabled(bool(feat.fan_control))
+            if feat.fan_control:
+                max_btn.setToolTip("Força rotação máxima via fan_fullspeed/PWM no perfil atual sem trocar o perfil")
+            else:
+                max_btn.setToolTip(
+                    "Indisponível: requer fan_fullspeed do driver legion_laptop (LenovoLegionLinux). "
+                    "O fan_mode=2 do ideapad_acpi é limpeza de poeira e não é usado."
+                )
+        if hasattr(self, "lbl_turbo_unavailable_hint"):
+            self.lbl_turbo_unavailable_hint.setVisible(not bool(feat.fan_control))
         if hasattr(self, "profile_fan_box"):
-            self.profile_fan_box.setVisible(bool(feat.platform_profile and feat.fan_control and self.profile_fan_combos))
+            self.profile_fan_box.setVisible(bool(adv and feat.platform_profile and feat.fan_control and self.profile_fan_combos))
         self.manual_fan_box.setVisible(bool(feat.fan_control))
         if hasattr(self, "slider_manual_fan"):
             self.slider_manual_fan.setVisible(has_cont_fan)
@@ -920,6 +947,10 @@ class PerformanceTab(QWidget):
             self.btn_boost_max_fan.setVisible(bool(adv and is_bin_boost))
             if hasattr(self, "btn_auto_manual_fan"):
                 self.btn_auto_manual_fan.setVisible(bool(has_cont_fan or (adv and is_bin_boost)))
+        if hasattr(self, "lbl_manual_fan_hint"):
+            self.lbl_manual_fan_hint.setVisible(bool(has_cont_fan))
+        if hasattr(self, "lbl_custom_fan_sw"):
+            self.lbl_custom_fan_sw.setVisible(bool(adv and has_cont_fan))
         self.sw_custom_fan.setVisible(bool(adv and has_cont_fan))
         self.fan_curve_widget.setVisible(bool(adv and has_cont_fan))
         self.fc_curve_presets_widget.setVisible(bool(adv and has_cont_fan))
@@ -1335,13 +1366,15 @@ class PerformanceTab(QWidget):
 
         self._last_live_rpm = int(fan.rpm or 0)
         is_bin_boost = self.backend.has_binary_fan_boost()
+        active_cool = self.backend.get_active_cooling_preset()
+        fs_turbo_active = bool(self.backend.features.fan_control and active_cool == "max")
         if hasattr(self, "lbl_manual_fan"):
-            rpm_live = f"{fan.rpm} RPM" if fan.rpm > 0 else ("~5600 RPM" if fan.ec_fan_mode == 3 else "-- RPM")
+            rpm_live = f"{fan.rpm} RPM" if fan.rpm > 0 else "-- RPM"
             if not is_bin_boost:
                 man_pct = self.slider_manual_fan.value()
                 self.lbl_manual_fan.setText(f"Velocidade Manual: {man_pct}% • Atual: {rpm_live}")
             else:
-                mode_str = "Turbo Máximo Contínuo" if (bool(self.backend.settings.get("manual_fan_enabled", False)) or fan.ec_fan_mode == 3) else "Automática (EC)"
+                mode_str = "Turbo Máximo Contínuo" if fs_turbo_active else "Automática (EC)"
                 self.lbl_manual_fan.setText(f"Ventoinha EC: {mode_str} • {rpm_live}")
 
         if hasattr(self, "fan_status_badge"):
@@ -1349,12 +1382,11 @@ class PerformanceTab(QWidget):
                 self.fan_status_badge.setText(f"{fan.rpm} / {fan.second_rpm} RPM • {cpu.temperature_c:.0f}°C")
             elif fan.rpm > 0:
                 self.fan_status_badge.setText(f"{fan.rpm} RPM • {cpu.temperature_c:.0f}°C")
-            elif fan.ec_fan_mode == 3 and self.backend.features.fan_control:
-                self.fan_status_badge.setText(f"TURBO 5600 RPM • {cpu.temperature_c:.0f}°C")
+            elif fs_turbo_active:
+                self.fan_status_badge.setText(f"TURBO MÁXIMO • {cpu.temperature_c:.0f}°C")
             else:
                 self.fan_status_badge.setText(f"EC ATIVO • {cpu.temperature_c:.0f}°C")
 
-        active_cool = self.backend.get_active_cooling_preset()
         cool_accent_map = {
             "quiet": ThemeTokens.THERMAL_QUIET,
             "auto": ThemeTokens.THERMAL_BALANCED,
@@ -1386,6 +1418,11 @@ class PerformanceTab(QWidget):
                     QPushButton:hover {{
                         border-color: {c_acc};
                         color: {ThemeTokens.TEXT_WHITE_100};
+                    }}
+                    QPushButton:disabled {{
+                        background-color: {ThemeTokens.BG_SURFACE_DEEP};
+                        color: {ThemeTokens.TEXT_LIGHT_GRAY};
+                        border: 1px dashed {ThemeTokens.BORDER_DEFAULT};
                     }}
                 """)
 
