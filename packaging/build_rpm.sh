@@ -24,7 +24,7 @@ mkdir -p "$TOPDIR"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
 STAGE_SRC="$TOPDIR/ducksvantage-${VERSION}"
 mkdir -p "$STAGE_SRC"
 
-cp -r main.py ui_main.py test_backend.py styles.qss setup_udev.sh uninstall.sh core ui assets packaging plasmoid "$STAGE_SRC/"
+cp -r main.py ui_main.py test_backend.py styles.qss setup_udev.sh uninstall.sh core ui assets kernel packaging plasmoid "$STAGE_SRC/"
 find "$STAGE_SRC" -name "__pycache__" -prune -exec rm -rf {} +
 find "$STAGE_SRC" -name "*.pyc" -delete
 

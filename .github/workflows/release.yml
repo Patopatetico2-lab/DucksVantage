@@ -132,7 +132,10 @@ jobs:
           su builder -c "cd /tmp/arch-build/packaging && makepkg -f --nodeps"
           mkdir -p "$GITHUB_WORKSPACE/dist"
           cp /tmp/arch-build/packaging/*.pkg.tar.zst "$GITHUB_WORKSPACE/dist/"
-          tar --zstd -tf "$GITHUB_WORKSPACE"/dist/*.pkg.tar.zst | head -n 40
+          for pkg in "$GITHUB_WORKSPACE"/dist/*.pkg.tar.zst; do
+            echo "=== $pkg ==="
+            tar --zstd -tf "$pkg" | head -n 40
+          done
 
       - name: Upload Arch artifact
         uses: actions/upload-artifact@v4
