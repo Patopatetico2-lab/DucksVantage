@@ -14,6 +14,6 @@ pkgbase = ducksvantage
 	optdepends = ryzenadj: AMD Ryzen TDP control fallback
 	optdepends = lenovolegionlinux-dkms: Real max fan speed (fan_fullspeed) on supported Legion/LOQ models
 	source = ducksvantage-2.7.0.tar.gz::https://github.com/Patopatetico2-lab/DucksVantage/archive/refs/tags/v2.7.0.tar.gz
-	sha256sums = SKIP
+	sha256sums = 7bbd5a80277c1e813fd0419ea7c8975585e31beed488f83ff37f09a2d1723e5a
 
 pkgname = ducksvantage

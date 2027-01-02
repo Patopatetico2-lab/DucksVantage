@@ -14,7 +14,7 @@ optdepends=(
 )
 install=ducksvantage.install
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('7bbd5a80277c1e813fd0419ea7c8975585e31beed488f83ff37f09a2d1723e5a')
 
 package() {
     cd "$srcdir/DucksVantage-$pkgver"
