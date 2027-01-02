@@ -21,7 +21,7 @@
   <b>Português (BR)</b> • <a href="README.en.md">English Version</a> • <a href="https://patopatetico2-lab.github.io/DucksVantage/">Site Oficial</a>
 </p>
 
-> **English summary:** **DucksVantage** (`v2.6.0`, MIT) is a free, open-source **Python + PyQt6** Lenovo Vantage & Legion Toolkit alternative for **Lenovo Legion, LOQ, IdeaPad Gaming, IdeaPad, Yoga, and ThinkPad** laptops on Linux (~35 MB RAM, no Electron, `D3cold`-safe NVIDIA telemetry, `max-power`/fan curves, 80% Conservation Mode, focus-safe Wayland `Fn+Q` OSD, KDE Plasma 6 Plasmoid, and `--waybar` JSON). See [English Guide & Comparison](https://patopatetico2-lab.github.io/DucksVantage/en/lenovo-vantage-alternative-linux/) or [README.en.md](README.en.md).
+> **English summary:** **DucksVantage** (`v2.7.0`, MIT) is a free, open-source **Python + PyQt6** Lenovo Vantage & Legion Toolkit alternative for **Lenovo Legion, LOQ, IdeaPad Gaming, IdeaPad, Yoga, and ThinkPad** laptops on Linux (~35 MB RAM, no Electron, `D3cold`-safe NVIDIA telemetry, real `fan_fullspeed` via `legion_laptop` + EC slow-read cache, Disk Analyzer & Safe Cleaner, 80% Conservation Mode, focus-safe Wayland `Fn+Q` OSD, KDE Plasma 6 Plasmoid, and `--waybar` JSON). See [English Guide & Comparison](https://patopatetico2-lab.github.io/DucksVantage/en/lenovo-vantage-alternative-linux/) or [README.en.md](README.en.md).
 
 ---
 
@@ -35,12 +35,12 @@ Eu criei o **Ducksvantage** justamente pra não depender de scripts soltos ou fi
 No topo da tela principal ficam os medidores de CPU, GPU e RAM (desenhados direto em `QPainter`). Um detalhe que sempre me incomodou em outros monitores no Linux é que, ao consultar a placa da NVIDIA via `nvidia-smi` ou NVML, eles tiram a GPU do estado de suspensão e drenam a bateria. Aqui o código checa primeiro o status PCI Runtime PM: se a sua RTX estiver dormindo em `D3cold`, ele não cutuca a placa e mantém o consumo zerado. Em memórias DDR5 com sensor `spd5118`, ele também puxa a temperatura dos pentes.
 
 **Modos térmicos, controle fácil de ventoinhas e o perfil `max-power`**  
-Em vez de chutar perfis fixos, o app lê `/sys/firmware/acpi/platform_profile_choices`. Além dos clássicos *Silencioso* (`low-power`), *Equilibrado* (`balanced`) e *Desempenho* (`performance`), se você estiver num kernel mais novo (como no CachyOS ou Linux 6.12+ com `lenovo-wmi-gamezone`) que libera o perfil **`max-power`**, o quarto botão aparece sozinho na tela e já entra na rotação do `Fn + Q`. Na aba **CPU & Térmico**, você escolhe em 1 clique entre **Silencioso**, **Automático**, **Mais Frio** (que antecipa a rotação via alvos térmicos WMI no EC) e **Turbo Máximo** — ou abre o **Modo Avançado** para editar curva PWM, alvos térmicos CPU/GPU WMI e limites PL1/PL2 (em Watts via RAPL).
+Em vez de chutar perfis fixos, o app lê `/sys/firmware/acpi/platform_profile_choices`. Além dos clássicos *Silencioso* (`low-power`), *Equilibrado* (`balanced`) e *Desempenho* (`performance`), se você estiver num kernel mais novo (como no CachyOS ou Linux 6.12+ com `lenovo-wmi-gamezone`) que libera o perfil **`max-power`**, o quarto botão aparece sozinho na tela e já entra na rotação do `Fn + Q`. Na aba **CPU & Térmico**, você escolhe em 1 clique entre **Silencioso**, **Automático**, **Mais Frio** (que antecipa a rotação via alvos térmicos WMI no EC) e **Turbo Máximo** — usando o nó real **`fan_fullspeed`** do driver `legion_laptop` (LenovoLegionLinux), com troca automática para `custom` e restauração do perfil anterior (nunca usa `ideapad_acpi/fan_mode=2`, que é limpeza de poeira). Sem o driver instalado, o app avisa com clareza por que o Turbo está indisponível. Também conta com cache automático para nós `/sys/` lentos no EC e, no **Modo Avançado**, curva PWM, alvos térmicos CPU/GPU WMI e limites PL1/PL2 (em Watts via RAPL).
 
 **Controles rápidos de chassi (Painel Edge)**  
 Fica na lateral direita do dashboard, parecido com o layout antigo da Lenovo:
 - Trava de bateria em ~80% (*Modo de Conservação*) e *Rapid Charge* (se você ligar um, ele já desliga o outro pra não dar conflito no EC).
-- Trava do touchpad, Fn-Lock e portas USB energizadas com o notebook fechado (*Always-On USB*).
+- Trava do touchpad, Fn-Lock, privacidade de câmera (`camera_power`), seletor rápido de taxa de atualização (**Hz**), presets recomendados e portas USB energizadas com o notebook fechado (*Always-On USB*).
 - Troca automática de perfil térmico quando você pluga ou tira o carregador, além do controle de brilho do teclado.
 
 **Aviso na tela (OSD) pro `Fn + Q` que não minimiza o jogo**  
@@ -59,23 +59,23 @@ Nos modelos mais novos a Lenovo trocou o `Ctrl` direito ou a tecla de menu por u
 Útil pra quando você está longe da tomada e precisa fazer a bateria render. Ele ativa a trava de 80%, joga a GPU NVIDIA pra `D3cold`, desliga o Turbo Boost da CPU, passa o perfil pra `low-power` / `powersave`, baixa o PL1/PL2 pra 15W/25W e apaga a luz do teclado de uma vez só.
 
 **Inicialização com o sistema (Autostart), Diagnóstico & Integrações**  
-Na aba **Config. & Sistema** (ou pelo menu da bandeja) você ativa o autostart `--minimized`. A aba **Diagnóstico** (`--diagnostic`) verifica travas de 20W na GPU NVIDIA, limites RAPL-MMIO, jogos rodando na iGPU, sincronia com `power-profiles-daemon` e permissões UDEV com reparo em 1 clique. O app também traz saída JSON para barras (`--waybar`, `--status --json`), suporte a limiares **ThinkPad** + dual-bateria (`BAT0`+`BAT1`), **TDP AMD Ryzen** (WMI PPT / `ryzenadj`), limites **NVIDIA** no Modo Avançado, **RGB reativo**, reaplicação após suspensão (`PrepareForSleep`), gatilhos de **bateria baixa / horário silencioso**, temas (**Obsidiana**, **Legion Red**, **Esmeralda**), **PT-BR / EN** e paleta **`Ctrl + K`**.
+Na aba **Config. & Sistema** (ou pelo menu da bandeja) você ativa o autostart `--minimized`. A aba **Diagnóstico & Reparo** (`--diagnostic`) verifica travas de 20W na GPU NVIDIA, limites RAPL-MMIO, jogos rodando na iGPU, sincronia com `power-profiles-daemon` e permissões UDEV com reparo em 1 clique, além do **Analisador de Disco & Limpeza Segura** (deduplicação Btrfs, maiores pastas >1 GB e limpeza por allowlist de caches Pacman/AUR/APT/DNF, `journalctl`, coredumps, Flatpak e logs Proton). O app também traz saída JSON para barras (`--waybar`, `--status --json`), suporte a limiares **ThinkPad** + dual-bateria (`BAT0`+`BAT1`), **TDP AMD Ryzen** (WMI PPT / `ryzenadj`), limites **NVIDIA** no Modo Avançado, **RGB reativo**, reaplicação após suspensão (`PrepareForSleep`), gatilhos de **bateria baixa / horário silencioso**, popups opacos no KDE/Wayland, temas (**Obsidiana**, **Legion Red**, **Esmeralda**), **PT-BR / EN** com reinício guiado e paleta **`Ctrl + K`**.
 
 ---
 
 ## Como instalar
 
-### Baixar instaladores prontos (`v2.6.0`)
+### Baixar instaladores prontos (`v2.7.0`)
 
 Você pode baixar o pacote pronto para a sua distribuição diretamente na página de [**Releases do GitHub**](https://github.com/Patopatetico2-lab/DucksVantage/releases/latest):
 
 | Distribuição | Pacote | Comando de instalação |
 | :--- | :--- | :--- |
-| **Ubuntu / Debian / Pop!_OS / Mint** | `ducksvantage_2.6.0_all.deb` | `sudo apt install ./ducksvantage_2.6.0_all.deb` |
-| **Fedora / Nobara** | `ducksvantage-2.6.0-1.noarch.rpm` | `sudo dnf install ./ducksvantage-2.6.0-1.noarch.rpm` |
-| **openSUSE (Tumbleweed / Leap)** | `ducksvantage-2.6.0-1.noarch.rpm` | `sudo zypper install ./ducksvantage-2.6.0-1.noarch.rpm` |
-| **Arch Linux / CachyOS / Manjaro** | `ducksvantage-2.6.0-1-any.pkg.tar.zst` | `sudo pacman -U ./ducksvantage-2.6.0-1-any.pkg.tar.zst` |
-| **Qualquer Linux (Portátil)** | `DucksVantage-2.6.0-x86_64.AppImage` | `chmod +x DucksVantage-2.6.0-x86_64.AppImage && ./DucksVantage-2.6.0-x86_64.AppImage` |
+| **Ubuntu / Debian / Pop!_OS / Mint** | `ducksvantage_2.7.0_all.deb` | `sudo apt install ./ducksvantage_2.7.0_all.deb` |
+| **Fedora / Nobara** | `ducksvantage-2.7.0-1.noarch.rpm` | `sudo dnf install ./ducksvantage-2.7.0-1.noarch.rpm` |
+| **openSUSE (Tumbleweed / Leap)** | `ducksvantage-2.7.0-1.noarch.rpm` | `sudo zypper install ./ducksvantage-2.7.0-1.noarch.rpm` |
+| **Arch Linux / CachyOS / Manjaro** | `ducksvantage-2.7.0-1-any.pkg.tar.zst` | `sudo pacman -U ./ducksvantage-2.7.0-1-any.pkg.tar.zst` |
+| **Qualquer Linux (Portátil)** | `DucksVantage-2.7.0-x86_64.AppImage` | `chmod +x DucksVantage-2.7.0-x86_64.AppImage && ./DucksVantage-2.7.0-x86_64.AppImage` |
 
 > **Nota sobre o `.AppImage`:** os pacotes `.deb`, `.rpm` e `.pkg.tar.zst` já instalam automaticamente as regras UDEV em `/etc/udev/rules.d/`. Ao usar o `.AppImage`, clique em **"Configurar Acesso Sem Senha"** no aviso inicial do *Dashboard* (ou em *Config. & Sistema → Hardware & Permissões*) na primeira abertura para gravar as permissões no sistema.
 

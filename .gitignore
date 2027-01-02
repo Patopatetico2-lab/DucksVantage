@@ -74,6 +74,8 @@ venv.bak/
 # Editor / IDE configuration
 .vscode/
 .idea/
+.ruff_cache/
+.serena/
 *.swp
 *.swo
 *~

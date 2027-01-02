@@ -44,12 +44,14 @@ jobs:
       - name: Instalar dependências de teste
         run: |
           python3 -m pip install --upgrade pip
-          python3 -m pip install PyQt6 psutil nvidia-ml-py
+          python3 -m pip install PyQt6 psutil nvidia-ml-py ruff
 
-      - name: Executar suíte de testes
+      - name: Validar sintaxe, lint e executar suíte de testes
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
+          python3 -m compileall -q main.py ui_main.py setup.py core ui
+          ruff check main.py ui_main.py setup.py core ui
           set +e
           python3 -m unittest discover -s tests -v 2>&1 | tee test_output.txt
           STATUS=${PIPESTATUS[0]}
@@ -215,15 +217,26 @@ jobs:
             echo ""
             echo "Instaladores nativos prontos para Linux (**Lenovo Legion, LOQ, IdeaPad Gaming, IdeaPad, Yoga e ThinkPad**)."
             echo ""
+            echo "### Principais novidades da v${VER}"
+            echo "* **Ventoinha Máxima Real (\`fan_fullspeed\` / \`legion_laptop\`) & Fluidez no EC:** remoção definitiva do uso de \`ideapad_acpi/fan_mode=2\` (limpeza de poeira que pulsava e parava) como turbo; detecção de \`/sys/bus/platform/drivers/legion/*/fan_fullspeed\` com ativação automática de \`custom\` (\`powermode=255\`) quando suportado e restauração do perfil anterior; aviso honesto na interface sem o driver; cache automático para nós \`/sys/\` lentos com invalidação central em \`PermissionsManager\` (polling caiu de ~1,67 s para ~2 ms com \`legion_laptop\`)."
+            echo "* **Analisador de Disco & Limpeza Segura (\`StorageCleanerMixin\`):** nova sub-aba em **Diagnóstico & Reparo** com mapeamento de partições (deduplicando subvolumes Btrfs), visão das maiores pastas (>1 GB) e limpeza segura por allowlist (Lixeira, miniaturas, Pacman/AUR/APT/DNF, \`journalctl --rotate\`, coredumps, Flatpak órfãos, logs Proton e subdiretórios read-only \`0555/0444\`)."
+            echo "* **Interface Wayland, Idioma & Dashboard \`LOQ EDGE\`:** popups \`QComboBox\`/\`QMenu\` 100% opacos no KDE Breeze/Wayland (\`Fusion\` + \`OpaquePopupFilter\`), correção de esticamento vertical em badges, prompt de reinício imediato (\`--restart\`) na troca de idioma, limpeza de 18 chaves duplicadas em \`core/i18n.py\`, novos atalhos no Dashboard (\`camera_power\`, \`Fn-Lock\`, \`Hz\`, presets recomendados e barras de bateria/disco) e Modo Básico mais enxuto."
+            echo "* **Segurança, Permissões & Empacotamento:** remoção de \`chmod 0666 /dev/hidraw*\` em todos os scripts de instalação (mantendo \`MODE=\"0660\", TAG+=\"uaccess\"\`), sincronização de \`camera_power\` e \`legion/*/fan_fullspeed\` nas regras udev/instaladores, \`shlex.quote\` no \`pkexec\` do Wi-Fi e verificação SHA-256 fail-closed no downloader de releases."
+            echo "* **Estabilidade, Observabilidade & CI:** modularização de \`core/mixins/storage_cleaner.py\`, logging estruturado (\`DUCKSVANTAGE_DEBUG=1\`), gate \`ruff\` no GitHub Actions CI (\`pyproject.toml\`) e suíte isolada do \`/sys/\` real com 158 testes passando em modo \`offscreen\`."
+            echo ""
             echo "### Como instalar em 1 comando"
             echo ""
             echo "* **Ubuntu / Debian / Mint / Pop!_OS (\`.deb\`):**"
             echo "  \`\`\`bash"
             echo "  sudo apt install ./ducksvantage_${VER}_all.deb"
             echo "  \`\`\`"
-            echo "* **Fedora / Nobara / openSUSE (\`.rpm\`):**"
+            echo "* **Fedora / Nobara (\`.rpm\`):**"
             echo "  \`\`\`bash"
             echo "  sudo dnf install ./ducksvantage-${VER}-1.noarch.rpm"
+            echo "  \`\`\`"
+            echo "* **openSUSE Tumbleweed / Leap (\`.rpm\`):**"
+            echo "  \`\`\`bash"
+            echo "  sudo zypper install ./ducksvantage-${VER}-1.noarch.rpm"
             echo "  \`\`\`"
             echo "* **Arch Linux / CachyOS / Manjaro (\`.pkg.tar.zst\`):**"
             echo "  \`\`\`bash"
@@ -235,13 +248,6 @@ jobs:
             echo "  ./DucksVantage-${VER}-x86_64.AppImage"
             echo "  \`\`\`"
             echo "  *(No primeiro uso via AppImage, clique em **\"Configurar Acesso Sem Senha\"** na aba Sobre para instalar as regras UDEV no sistema.)*"
-            echo ""
-            echo "### Principais novidades da v${VER}"
-            echo "* **Aba Diagnóstico & Reparo (\`--diagnostic\`):** detecção automática de trava de 20W na GPU NVIDIA, limites RAPL-MMIO, Turbo desligado, dessincronia com GNOME/KDE, jogos rodando na iGPU e análise de logs."
-            echo "* **Alcance de Hardware Ampliado:** limiares de carga **ThinkPad** (\`thinkpad_acpi\` + agregação dual-bateria \`BAT0\`+\`BAT1\`), controle de **TDP AMD Ryzen** (Lenovo WMI PPT / \`ryzenadj\`), limites de **potência e clock NVIDIA** no Modo Avançado e **RGB reativo** sincronizado com perfil térmico / bateria."
-            echo "* **Automação Mais Inteligente:** reaplicação automática de estado após suspensão (\`PrepareForSleep\`), **Eco-Mode por bateria baixa**, **horário silencioso noturno** e regras avançadas por aplicativo (\`Hz\`, touchpad, Wi-Fi e hooks pré/pós-execução)."
-            echo "* **Interface, UX & Ecossistema Desktop:** novos temas (**Obsidiana**, **Legion Red**, **Esmeralda**), idioma **PT-BR / Inglês**, paleta rápida **\`Ctrl + K\`**, gráfico multi-métrica (CPU, GPU e RAM) com exportação CSV, módulo **\`--waybar\`** e **\`--status --json\`**."
-            echo "* **Segurança, Estabilidade & Empacotamento:** endurecimento do \`pkexec\` com \`shlex.quote\` e validação estrita de \`/sys/\` e \`/dev/\`, regra \`uaccess\` em \`hidraw\` RGB, workers \`QThread\` assíncronos e pacotes nativos \`.deb\`, \`.rpm\`, \`.pkg.tar.zst\` e \`.AppImage\`."
           } > release-notes.md
 
       - name: Publicar Release no GitHub

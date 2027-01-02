@@ -17,7 +17,7 @@ import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
 from core.permissions import PermissionsManager
 
-APP_VERSION = "2.6.0"
+APP_VERSION = "2.7.0"
 GITHUB_REPO = "Patopatetico2-lab/DucksVantage"
 logger = logging.getLogger("ducksvantage.extras")
 

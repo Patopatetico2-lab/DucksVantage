@@ -1,6 +1,6 @@
 # Maintainer: Arthur (Patopatetico2-lab) <https://github.com/Patopatetico2-lab>
 pkgname=ducksvantage
-pkgver=2.6.0
+pkgver=2.7.0
 pkgrel=1
 pkgdesc="Universal Lenovo Vantage replacement for Linux (Legion, LOQ, IdeaPad Gaming, IdeaPad, Yoga & ThinkPad)"
 arch=('any')
@@ -10,10 +10,11 @@ depends=('python' 'python-pyqt6' 'python-psutil' 'python-dbus')
 optdepends=(
     'python-pynvml: Low-latency NVIDIA GPU telemetry'
     'ryzenadj: AMD Ryzen TDP control fallback'
+    'lenovolegionlinux-dkms: Real max fan speed (fan_fullspeed) on supported Legion/LOQ models'
 )
 install=ducksvantage.install
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('7fa815f7a8020c79fe3ee14a1cd63437a585380895f9f06d3632df59c58e8da8')
+sha256sums=('SKIP')
 
 package() {
     cd "$srcdir/DucksVantage-$pkgver"
